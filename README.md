@@ -2,6 +2,9 @@
 
 Aplicacion experimental para detectar y georreferenciar posibles irregularidades viales mediante los sensores de un smartphone. Recibe un ZIP de recorrido, conserva los datos originales, evalua su calidad, procesa el acelerometro y muestra anomalias y patrones espaciales en un mapa.
 
+Las guias de uso, contratos, permisos, operacion y resultados esenciales estan
+organizadas en el [indice de documentacion](docs/README.md).
+
 La explicación detallada de cada módulo, las fórmulas matemáticas, decisiones académicas y hoja de ruta futura se encuentra en [`DOCUMENTACION_TECNICA.md`](DOCUMENTACION_TECNICA.md).
 
 > **Estado actual:** detector V0 basado en procesamiento de senales y estadistica robusta. No es un clasificador de Machine Learning ni una evaluacion vial cientificamente validada. `LEVE`, `MEDIA`, `ALTA` y `BUENO`, `REGULAR`, `MALO` son categorias experimentales para explorar patrones.
@@ -37,8 +40,14 @@ npm.cmd --prefix web run build
 ```
 
 Abrir `http://127.0.0.1:8001` para iniciar sesion con Supabase, cargar ZIP y
-consultar historial, calidad, mapa y original propios. El cliente central ofrece
-inspeccion; no habilita deteccion automatica nativa. Ver la
+consultar historial, calidad, mapa y original propios. La interfaz recupera
+Mapa, Calidad, Eventos y Senal del V0, con parametros y descargas CSV/HTML,
+usando el mismo `TripAnalyzer` que Streamlit. Los perfiles compatibles permiten
+deteccion experimental; el analisis individual nativo conserva inspeccion.
+El mapa general agrega posibles baches automaticos, tambien para capturas
+nativas aptas en modo experimental, diferenciados de las marcas manuales y
+pendientes de revision. Ver [roles y mapa](deploy/ROLES_MAPA_APK.md), la
+[integracion del V0](deploy/INTEGRACION_V0.md), la
 [validacion con dos cuentas reales](docs/etapa3/VALIDACION_CUENTAS_CLIENTE.md)
 y la [preparacion de despliegue](deploy/README.md).
 

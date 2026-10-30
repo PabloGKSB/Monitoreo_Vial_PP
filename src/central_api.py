@@ -1,6 +1,7 @@
 """Authenticated inspection API with central records and a single local worker."""
 
 from concurrent.futures import ThreadPoolExecutor
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -24,6 +25,8 @@ from .loader import TripLoadError
 from .upload_guard import UploadGuard
 from .web_client import mount_client
 from .deployment import public_origin
+from .v0_web import AnalysisParameters, V0Workspace
+from .shared_detection import analyze_shared_detection, unavailable_detection
 
 LOGGER = logging.getLogger(__name__)
 bearer = HTTPBearer(auto_error=False)
@@ -36,12 +39,19 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
                        min_free_storage=256*1024*1024, origin=None) -> FastAPI:
     root = storage_dir.resolve()
     slots = BoundedSemaphore(max_pending)
+    workspace = V0Workspace()
 
     def process(job_id: UUID, owner_id: UUID, filename: str):
         try:
             store.mark_processing(job_id, owner_id)
             result = inspect_archive(root / str(job_id) / "input.zip", filename)
-            store.complete(job_id, owner_id, result.model_dump(mode="json"))
+            payload = result.model_dump(mode="json")
+            try:
+                payload['shared_detection'] = analyze_shared_detection(root / str(job_id) / 'input.zip')
+            except Exception:
+                LOGGER.exception('Community detection failed for job %s', job_id)
+                payload['shared_detection'] = unavailable_detection()
+            store.complete(job_id, owner_id, payload)
         except TripLoadError:
             # Do not expose source paths/CSV internals in the central error response.
             store.fail(job_id, owner_id, {"code": "INVALID_TRIP", "message": "Perfil o datos del ZIP no admitidos"})
@@ -103,10 +113,18 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
         return record
 
     def owned_result(job_id: UUID, user: Identity):
-        record = owned_job(job_id, user)
+        record = visible_job(job_id, user)
         if record["status"] != "COMPLETED":
             raise HTTPException(409, {"status": record["status"], "error": record["error"]})
-        return store.get_result(job_id, user.user_id)
+        return store.analyst_result(job_id) if user.can_analyze else store.get_result(job_id, user.user_id)
+
+    def visible_job(job_id, user):
+        if not user.can_analyze:
+            return owned_job(job_id, user)
+        record = store.analyst_job(job_id, user.user_id)
+        if record is None:
+            raise HTTPException(404, "Trabajo no encontrado")
+        return record
 
     @application.get("/health")
     def health():
@@ -119,12 +137,18 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
 
     @application.get("/v1/me")
     def me(user: User):
-        return {"user_id": str(user.user_id)}
+        return {"user_id": str(user.user_id), "app_role": user.app_role,
+                "permissions": {"analyze_v0": user.can_analyze, "upload": True, "shared_map": True}}
+
+    @application.get("/v1/map")
+    def shared_map(user: User, limit: Annotated[int, Query(ge=1, le=50)] = 20,
+                   offset: Annotated[int, Query(ge=0, le=100000)] = 0):
+        return store.shared_map_page(limit, offset)
 
     @application.get("/v1/jobs", response_model=list[JobView])
     def history(user: User, limit: Annotated[int, Query(ge=1, le=100)] = 20,
                 offset: Annotated[int, Query(ge=0)] = 0):
-        return store.list_jobs(user.user_id, limit, offset)
+        return store.analyst_jobs(user.user_id, limit, offset) if user.can_analyze else store.list_jobs(user.user_id, limit, offset)
 
     @application.post("/v1/jobs", response_model=JobView, status_code=202)
     async def upload(file: UploadFile, response: Response, user: User):
@@ -179,7 +203,7 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
 
     @application.get("/v1/jobs/{job_id}", response_model=JobView)
     def status(job_id: UUID, user: User):
-        return owned_job(job_id, user)
+        return visible_job(job_id, user)
 
     @application.get("/v1/jobs/{job_id}/result", response_model=InspectionResult)
     def result(job_id: UUID, user: User):
@@ -196,6 +220,87 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
         if not path.is_file():
             raise HTTPException(404, "Archivo original no disponible")
         return FileResponse(path, media_type="application/zip", filename=record["filename"])
+
+    @application.post('/v1/jobs/{job_id}/shared-detections')
+    async def refresh_shared_detection(job_id: UUID, user: User):
+        if not user.can_analyze:
+            raise HTTPException(403, 'Esta herramienta requiere permiso de analista')
+        record = visible_job(job_id, user)
+        if record['status'] != 'COMPLETED':
+            raise HTTPException(409, 'El recorrido todavía no está disponible')
+        path = root / str(job_id) / 'input.zip'
+        if not path.is_file():
+            raise HTTPException(410, 'El original ya no está disponible. Puedes volver a subir el ZIP.')
+        if not slots.acquire(blocking=False):
+            raise HTTPException(429, 'Capacidad de trabajos alcanzada', headers={'Retry-After': '5'})
+
+        def calculate():
+            snapshot = analyze_shared_detection(path)
+            store.save_shared_detection(job_id, snapshot)
+            return snapshot
+
+        try:
+            future = application.state.worker.submit(calculate)
+        except Exception:
+            slots.release()
+            raise
+        future.add_done_callback(lambda _future: slots.release())
+        try:
+            return await asyncio.wrap_future(future)
+        except FileNotFoundError as exc:
+            raise HTTPException(410, 'El original ya no está disponible') from exc
+        except (TripLoadError, ValueError) as exc:
+            raise HTTPException(422, 'No se pudo evaluar el recorrido') from exc
+
+    async def analyze_v0(job_id, parameters, user, kind="result", event_id=None):
+        if not user.can_analyze:
+            raise HTTPException(403, "Esta herramienta requiere permiso de analista")
+        # Ownership and original availability are checked even on cache hits.
+        record = visible_job(job_id, user)
+        if record["status"] != "COMPLETED":
+            raise HTTPException(409, "El recorrido todavía no está disponible para analizar")
+        path = root / str(job_id) / "input.zip"
+        if not path.is_file():
+            raise HTTPException(410, "El original ya no está disponible para analizar. Puedes volver a subir tu ZIP.")
+        if not slots.acquire(blocking=False):
+            raise HTTPException(429, "Capacidad de trabajos alcanzada", headers={"Retry-After": "5"})
+        try:
+            future = application.state.worker.submit(workspace.execute, user.user_id, job_id,
+                                                     path, parameters, kind, event_id, record["filename"])
+        except Exception:
+            slots.release()
+            raise
+        # A disconnected browser must not free capacity while its task still runs.
+        future.add_done_callback(lambda _future: slots.release())
+        try:
+            return await asyncio.wrap_future(future)
+        except FileNotFoundError as exc:
+            raise HTTPException(410, "El original ya no está disponible") from exc
+        except LookupError as exc:
+            raise HTTPException(404, "Evento no encontrado") from exc
+        except (TripLoadError, ValueError) as exc:
+            raise HTTPException(422, "El recorrido no permite completar el análisis V0 con estos parámetros") from exc
+
+    @application.post("/v1/jobs/{job_id}/analysis")
+    async def v0_analysis(job_id: UUID, parameters: AnalysisParameters, user: User):
+        return await analyze_v0(job_id, parameters, user)
+
+    @application.post("/v1/jobs/{job_id}/analysis/events/{event_id}/signal")
+    async def v0_signal(job_id: UUID, event_id: str, parameters: AnalysisParameters, user: User):
+        return await analyze_v0(job_id, parameters, user, "signal", event_id)
+
+    @application.post("/v1/jobs/{job_id}/analysis/events.csv")
+    async def v0_csv(job_id: UUID, parameters: AnalysisParameters, user: User):
+        text = await analyze_v0(job_id, parameters, user, "csv")
+        return Response(text, media_type="text/csv", headers={
+            "Content-Disposition": 'attachment; filename="eventos_detectados.csv"'})
+
+    @application.post("/v1/jobs/{job_id}/analysis/map.html")
+    async def v0_map(job_id: UUID, parameters: AnalysisParameters, user: User):
+        text = await analyze_v0(job_id, parameters, user, "map")
+        return Response(text, media_type="text/html", headers={
+            "Content-Disposition": 'attachment; filename="mapa_v0.html"',
+            "Content-Security-Policy": "sandbox"})
 
     return application
 

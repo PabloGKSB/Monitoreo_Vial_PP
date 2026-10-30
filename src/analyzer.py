@@ -42,10 +42,10 @@ class TripAnalyzer:
     def __init__(self, config: AnalysisConfig | None = None) -> None:
         self.config = config or AnalysisConfig()
 
-    def analyze(self, zip_path: str | Path) -> AnalysisResult:
+    def analyze(self, zip_path: str | Path, *, experimental_native=False) -> AnalysisResult:
         trip = load_trip(zip_path)
         quality = assess_trip(trip, self.config)
-        policy = processing_policy(trip, quality)
+        policy = processing_policy(trip, quality, experimental_native=experimental_native)
         native = trip.metadata.get("schema_version") == "capture-preview-2"
         if not policy["detection_allowed"]:
             # Inspection does not classify road condition from unvalidated native signals.

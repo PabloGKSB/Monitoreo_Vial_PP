@@ -30,6 +30,8 @@ def upload(client, token, data=None):
 
 def test_two_users_have_isolated_jobs_results_maps_and_archives(central):
     app, store, token, owner_a, owner_b, storage = central
+    signed_token = token
+    token = lambda user=owner_a: signed_token(user, app_metadata={})
     with TestClient(app) as client:
         assert client.get("/health").json()["authentication"] == "supabase_jwt"
         assert client.get("/v1/me").status_code == 401

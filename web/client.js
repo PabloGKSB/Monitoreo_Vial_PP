@@ -1,7 +1,8 @@
 import {createClient} from '@supabase/supabase-js';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import {V0View} from './v0-view.js';
+import {SharedMapView, drawSharedMap} from './shared-map-view.js';
 import {SessionApi, loginErrorMessage} from './session.js';
+import {finishGoogle, startGoogle} from './google-auth.js';
 
 const $ = id => document.getElementById(id);
 const statusNames = {QUEUED: 'En espera', PROCESSING: 'Inspeccionando', COMPLETED: 'Disponible', FAILED: 'No completado'};
@@ -11,8 +12,9 @@ const policyMessages = {
   NATIVE_DETECTOR_NOT_VALIDATED: 'La detección automática aún no está validada para esta captura.',
   INSPECTION_ONLY: 'Este resultado es una inspección, sin evaluación automática de defectos viales.',
 };
-let sdk, api, config, offset = 0, selected = null, timer = null, map = null;
+let sdk, api, config, offset = 0, selected = null, timer = null, v0 = null;
 let acceptSession = false;
+let canAnalyze = false, shared = null, basicMap = null;
 
 function message(text = '', error = false) {
   $('message').textContent = text;
@@ -33,7 +35,12 @@ function clearPrivateView() {
   $('metrics').replaceChildren();
   $('warnings').replaceChildren();
   $('archive').value = '';
-  if (map) { map.remove(); map = null; }
+  v0?.clear();
+  shared?.clear(); basicMap?.remove(); basicMap = null;
+  canAnalyze = false;
+  $('analysis-parameters').hidden = true;
+  $('normal-map').hidden = true;
+  $('account-role').textContent = '';
   $('map').hidden = true;
   $('map-note').hidden = true;
 }
@@ -60,10 +67,15 @@ async function showSession(session) {
   clearPrivateView();
   const identity = await (await api.request('/v1/me')).json();
   if (identity.user_id !== session.user.id || api.userId !== session.user.id) return;
+  canAnalyze = identity.permissions?.analyze_v0 === true;
+  $('account-role').textContent = canAnalyze ? 'Analista' : 'Usuario';
+  $('history-title').textContent = canAnalyze ? 'Cargas para analizar' : 'Mis recorridos';
+  $('analysis-parameters').hidden = !canAnalyze;
   $('identity').textContent = session.user.email ?? 'Cuenta autenticada';
   $('auth-panel').hidden = true;
   $('workspace').hidden = false;
   await history();
+  await shared.load();
 }
 
 async function authenticate(signup) {
@@ -124,7 +136,8 @@ async function selectJob(id) {
   clearTimeout(timer);
   selected = id;
   const owner = api.userId;
-  if (map) { map.remove(); map = null; }
+  v0.clear();
+  basicMap?.remove(); basicMap = null; $('normal-map').hidden = true;
   $('map').hidden = true;
   $('map-note').hidden = true;
   $('metrics').replaceChildren();
@@ -133,6 +146,7 @@ async function selectJob(id) {
   if (selected !== id || api.userId !== owner) return;
   $('result-panel').hidden = false;
   $('result-title').textContent = record.filename;
+  $('download').hidden = record.archive_download_allowed === false;
   $('job-status').textContent = statusNames[record.status];
   if (record.status === 'FAILED') {
     $('job-status').textContent = record.error?.message ?? 'No se pudo inspeccionar el recorrido.';
@@ -155,17 +169,14 @@ async function selectJob(id) {
     item.textContent = warning;
     $('warnings').append(item);
   }
-  if (result.trajectory.features.length) {
-    $('map').hidden = false;
-    $('map-note').hidden = false;
-    map = L.map('map', {attributionControl: true});
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19,
-      attribution: '© OpenStreetMap contributors'}).addTo(map);
-    const route = L.geoJSON(result.trajectory, {style: {color: '#245841', weight: 4},
-      pointToLayer: (_feature, position) => L.circleMarker(position, {radius: 5, color: '#245841'})}).addTo(map);
-    map.fitBounds(route.getBounds(), {padding: [24, 24], maxZoom: 16});
+  if (canAnalyze) await v0.open(id);
+  else {
+    $('normal-map').hidden = false;
+    basicMap = drawSharedMap('normal-map', result.trajectory);
+    $('analysis-note').textContent = 'Vista de recorrido. Las herramientas V0 están disponibles para la cuenta analista.';
   }
   await history();
+  await shared.load();
 }
 
 async function upload() {
@@ -205,6 +216,8 @@ try {
     persistSession: false, autoRefreshToken: true, detectSessionInUrl: false,
   }});
   api = new SessionApi(sdk.auth);
+  v0 = new V0View(api, () => ({job: selected}), report);
+  shared = new SharedMapView(api, report);
   sdk.auth.onAuthStateChange((_event, session) => {
     // Avoid awaiting another SDK call while its auth-state lock is held.
     setTimeout(() => showSession(session).catch(report), 0);
@@ -214,6 +227,19 @@ try {
     event.preventDefault(); busy($('login'), () => authenticate(false));
   });
   $('signup').addEventListener('click', () => busy($('signup'), () => authenticate(true)));
+  $('google-login').addEventListener('click', () => busy($('google-login'), async () => {
+    $('password').value = '';
+    const url = await startGoogle(config, {createClient, storage: sessionStorage, origin: location.origin});
+    location.assign(url);
+  }));
+  $('shared-detect').addEventListener('click', () => busy($('shared-detect'), async () => {
+    if (!selected || !canAnalyze) return;
+    const owner = api.userId;
+    await api.request(`/v1/jobs/${selected}/shared-detections`, {method: 'POST'});
+    if (owner !== api.userId) return;
+    await shared.load();
+    message('Detecciones del mapa actualizadas. Los posibles baches requieren revisión.');
+  }));
   $('logout').addEventListener('click', () => busy($('logout'), async () => {
     acceptSession = false;
     clearPrivateView();
@@ -226,8 +252,21 @@ try {
   $('previous').addEventListener('click', () => {offset = Math.max(0, offset - 20); history().catch(report);});
   $('next').addEventListener('click', () => {offset += 20; history().catch(report);});
   $('download').addEventListener('click', () => busy($('download'), download));
+  const googleSession = await finishGoogle(config, {createClient, storage: sessionStorage,
+    url: location.href, replaceUrl: url => window.history.replaceState(null, '', url)});
+  if (googleSession) {
+    acceptSession = true;
+    const {data, error} = await sdk.auth.setSession({access_token: googleSession.access_token,
+      refresh_token: googleSession.refresh_token});
+    if (error) throw new Error('No se pudo iniciar la sesión. Inténtalo nuevamente.');
+    sdk.auth.startAutoRefresh();
+    await showSession(data.session);
+  }
 } catch (error) {
-  $('login').disabled = true;
-  $('signup').disabled = true;
+  if (!sdk || !api) {
+    $('login').disabled = true;
+    $('signup').disabled = true;
+    $('google-login').disabled = true;
+  }
   report(error);
 }

@@ -56,8 +56,9 @@ outputs/reports/AnotadorVial_pre_captura_20260926_130113.zip en el proyecto Pyth
 SHA-256: 962FDEBD6D403C8BCCCCE105364723A8989D34C967E2BECF29EF1BB585450A6F.
 No es una copia de datos privados del telefono ni de todas las caches de build.
 
-[Patch aplicado](patches/android_incremento_a1.patch), conservado para revision
-y versionado en este repositorio. Ya esta aplicado: no ejecutarlo nuevamente
+El parche historico `android_incremento_a1.patch` se conserva localmente; el
+repositorio incluye el codigo resultante en App_apk/AnotadorVial. Ya esta aplicado:
+no ejecutarlo nuevamente
 ni usarlo para reemplazar cambios posteriores. No se modificaron RAW historicos.
 
 ## Siguiente comprobacion en Mi 10T

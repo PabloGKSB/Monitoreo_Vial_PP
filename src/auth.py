@@ -14,6 +14,11 @@ from jwt.exceptions import PyJWKClientConnectionError
 class Identity:
     user_id: UUID
     issuer: str
+    app_role: str = "user"
+
+    @property
+    def can_analyze(self):
+        return self.app_role == "analyst"
 
 
 class SupabaseVerifier:
@@ -44,7 +49,10 @@ class SupabaseVerifier:
                                 options={"require": ["exp", "iat", "sub", "iss", "aud"]})
             if claims.get("role") != "authenticated" or claims.get("is_anonymous") is True:
                 raise denied
-            return Identity(UUID(claims["sub"]), self.issuer)
+            # Only administrator-managed metadata can grant application permissions.
+            metadata = claims.get("app_metadata")
+            role = "analyst" if isinstance(metadata, dict) and metadata.get("vial_role") == "analyst" else "user"
+            return Identity(UUID(claims["sub"]), self.issuer, role)
         except PyJWKClientConnectionError as exc:
             raise HTTPException(503, "No se pudo verificar la identidad; reintentar") from exc
         except (jwt.PyJWTError, ValueError, TypeError, KeyError) as exc:

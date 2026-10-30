@@ -11,6 +11,11 @@ src/**/__pycache__/
 !web/build.mjs
 !web/client.js
 !web/session.js
+!web/google-auth.js
+!web/v0-view.js
+!web/v0.css
+!web/shared-map-view.js
+!web/mobile-map.js
 !web/index.html
 !web/styles.css
 !deploy/

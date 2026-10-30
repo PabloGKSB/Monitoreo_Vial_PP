@@ -41,6 +41,7 @@ class JobView(BaseModel):
     upload_bytes: int
     sha256: str
     error: dict[str, str] | None = None
+    archive_download_allowed: bool = True
 
 
 class InspectionResult(BaseModel):

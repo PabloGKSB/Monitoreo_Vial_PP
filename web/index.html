@@ -3,18 +3,20 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>Monitoreo vial · Mis recorridos</title>
+  <title>Monitoreo vial · Prototipo V0</title>
   <link rel="stylesheet" href="/assets/styles.css"><link rel="stylesheet" href="/assets/client.css">
+  <link rel="stylesheet" href="/assets/v0.css">
   <script type="module" src="/assets/client.js"></script>
 </head>
 <body>
-  <header><a class="brand" href="/">MV<span>Monitoreo vial</span></a><span class="tag">Inspección de recorridos</span></header>
+  <header><a class="brand" href="/">MV<span>Monitoreo vial</span></a><span class="tag">Prototipo V0 · Experimental</span></header>
   <main>
-    <div class="intro"><p class="eyebrow">TU ESPACIO DE TRABAJO</p><h1>Del recorrido<br>a la evidencia.</h1><p>Conserva tus capturas y revisa su trayectoria, calidad y resultados en un solo lugar.</p></div>
+    <div class="intro"><p class="eyebrow">MONITOREO VIAL · V0</p><h1>Analiza tus recorridos.</h1><p>Mapa, calidad, eventos y señales de tus capturas, con acceso a tu historial personal.</p></div>
     <p id="message" role="status" aria-live="polite"></p>
     <section id="auth-panel" class="card auth-card" aria-labelledby="auth-title">
       <p class="eyebrow">ACCESO PRIVADO</p><h2 id="auth-title">Iniciar sesión</h2>
-      <p>Entra con el correo y la contraseña de tu cuenta de Monitoreo Vial.</p>
+      <p>Usa tu cuenta de Google o entra con tu correo y contraseña.</p>
+      <button id="google-login" class="secondary" type="button">Continuar con Google</button>
       <form id="auth-form">
         <label for="email">Correo electrónico</label><input id="email" name="email" type="email" autocomplete="username" required maxlength="254">
         <label for="password">Contraseña</label><input id="password" name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128">
@@ -24,21 +26,47 @@
       <p class="small">La sesión se mantiene mientras esta página esté abierta.</p>
     </section>
     <section id="workspace" hidden>
-      <div class="workspace-bar"><div><p class="eyebrow">MI CUENTA</p><strong id="identity"></strong></div><button id="logout" class="secondary" type="button">Cerrar sesión</button></div>
-      <div class="columns">
+      <div class="workspace-bar"><div><p class="eyebrow">MI CUENTA · <span id="account-role"></span></p><strong id="identity"></strong></div><button id="logout" class="secondary" type="button">Cerrar sesión</button></div>
+      <section class="card shared-map-panel"><div class="section-head"><h2>Mapa general</h2><button id="shared-reload" class="text-button" type="button">Actualizar mapa</button></div><p id="shared-note" class="small"></p><div id="shared-map" aria-label="Mapa general de posibles baches, marcas manuales y recorridos"></div><button id="shared-more" class="secondary" type="button" hidden>Cargar más recorridos</button></section>
+      <div class="v0-layout">
+      <aside class="v0-sidebar" aria-label="Recorridos y parámetros">
         <section class="card"><p class="eyebrow">NUEVA CAPTURA</p><h2>Subir un recorrido</h2><p>Selecciona el ZIP original exportado por tu dispositivo.</p>
           <form id="upload-form"><label class="file-label" for="archive">Archivo ZIP</label><input id="archive" type="file" accept=".zip,application/zip" required><p id="upload-limit" class="small"></p><button id="upload" type="submit">Cargar e inspeccionar</button></form>
-          <p class="small">Se revisan los datos y su calidad. La detección automática nativa aún no está habilitada.</p>
+          <p class="small">Al subir un ZIP, su trayectoria, marcas y posibles baches automáticos aparecerán en el mapa general para las cuentas de la aplicación. Las detecciones son experimentales y requieren revisión. El archivo original sigue privado.</p>
         </section>
-        <section class="card history-card"><div class="section-head"><h2>Mis recorridos</h2><button id="reload" class="text-button" type="button">Actualizar</button></div>
+        <section class="card history-card"><div class="section-head"><h2 id="history-title">Mis recorridos</h2><button id="reload" class="text-button" type="button">Actualizar</button></div>
           <p id="empty-history">Todavía no tienes recorridos cargados.</p><ul id="jobs" class="jobs"></ul>
           <div class="pagination"><button id="previous" class="secondary" type="button">Anterior</button><span id="page"></span><button id="next" class="secondary" type="button">Siguiente</button></div>
         </section>
-      </div>
-      <section id="result-panel" class="card result-card" hidden><div class="section-head"><div><p class="eyebrow">RECORRIDO SELECCIONADO</p><h2 id="result-title"></h2></div><button id="download" class="secondary" type="button">Descargar ZIP original</button></div>
+        <section id="analysis-parameters" class="card" hidden><h2>Parámetros V0</h2><form id="analysis-form">
+          <label for="threshold">Umbral de anomalía · <output id="threshold-value" for="threshold">3.5</output></label><input id="threshold" type="range" min="2" max="8" value="3.5" step="0.1">
+          <label for="segment-metres">Longitud de segmento (m)</label><input id="segment-metres" type="number" min="10" max="100" step="5" value="20" required>
+          <button id="analysis-submit" type="submit" disabled>Aplicar parámetros</button>
+        </form><p class="small">Detección experimental en perfiles compatibles. Las capturas nativas conservan su modo de inspección.</p></section>
+      </aside>
+      <div class="v0-main"><section id="result-panel" class="card result-card" hidden><div class="section-head"><div><p class="eyebrow">RECORRIDO SELECCIONADO</p><h2 id="result-title"></h2></div><button id="download" class="secondary" type="button">Descargar ZIP original</button></div>
         <p id="job-status"></p><div id="metrics" class="metrics"></div><ul id="warnings"></ul>
-        <p id="map-note" class="small" hidden>La cartografía de OpenStreetMap recibe las solicitudes de teselas del área mostrada.</p><div id="map" aria-label="Mapa del recorrido" hidden></div>
+        <p id="analysis-note" role="status"></p>
+        <div id="normal-map" aria-label="Mapa del recorrido seleccionado" hidden></div>
+        <div id="analysis-tools" hidden><p id="analysis-policy" class="status-note"></p><div class="export-actions"><button id="download-events" class="secondary" type="button">Descargar eventos CSV</button><button id="download-map" class="secondary" type="button">Descargar mapa HTML</button><button id="shared-detect" class="secondary" type="button">Actualizar posibles baches del mapa</button></div><p class="small">El mapa general usa un umbral común de 3,5. Los parámetros del análisis individual no cambian sus detecciones compartidas.</p></div>
+        <div id="v0-tabs" hidden>
+          <div class="tabs" role="tablist" aria-label="Análisis del recorrido">
+            <button id="button-map" data-tab="map" role="tab" aria-controls="tab-map" aria-selected="true">Mapa</button>
+            <button id="button-quality" data-tab="quality" role="tab" aria-controls="tab-quality" aria-selected="false" tabindex="-1">Calidad</button>
+            <button id="button-events" data-tab="events" role="tab" aria-controls="tab-events" aria-selected="false" tabindex="-1">Eventos</button>
+            <button id="button-signal" data-tab="signal" role="tab" aria-controls="tab-signal" aria-selected="false" tabindex="-1">Señal</button>
+          </div>
+          <section id="tab-map" role="tabpanel" aria-labelledby="button-map"><p id="map-note" class="small" hidden>Azul: trayectoria GPS observada, con cortes separados. Verde/amarillo/rojo: estado experimental de segmentos. Puntos: posibles irregularidades. OpenStreetMap recibe las solicitudes de teselas del área mostrada.</p><div id="map" aria-label="Mapa del recorrido" hidden></div></section>
+          <section id="tab-quality" role="tabpanel" aria-labelledby="button-quality" hidden><h3>Calidad de sensores</h3><div class="table-scroll"><table id="quality-table"></table></div><div id="gaps"></div><p id="preprocessing-note" class="small"></p></section>
+          <section id="tab-events" role="tabpanel" aria-labelledby="button-events" hidden>
+            <div id="annotations-section" hidden><h3>Anotaciones registradas</h3><div class="table-scroll"><table id="annotations-table"></table></div></div>
+            <h3>Detecciones experimentales</h3><fieldset class="severity-filter"><legend>Severidad</legend><label><input type="checkbox" name="severity" value="LEVE" checked>Leve</label><label><input type="checkbox" name="severity" value="MEDIA" checked>Media</label><label><input type="checkbox" name="severity" value="ALTA" checked>Alta</label></fieldset>
+            <p id="events-note" class="small"></p><div class="table-scroll"><table id="events-table"></table></div>
+          </section>
+          <section id="tab-signal" role="tabpanel" aria-labelledby="button-signal" hidden><div id="signal-controls" hidden><label for="signal-event">Evento</label><select id="signal-event"></select></div><p id="signal-note"></p><div id="acceleration-chart" class="signal-chart"></div><div id="gyro-chart" class="signal-chart"></div></section>
+        </div>
       </section>
+      <p class="workspace-hint">Selecciona un recorrido del historial o sube un ZIP para comenzar el análisis.</p></div></div>
     </section>
     <footer>Monitoreo vial · Prototipo de investigación<span>Tus recorridos requieren una sesión autenticada.</span></footer>
   </main>

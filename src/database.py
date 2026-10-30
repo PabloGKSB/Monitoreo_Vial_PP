@@ -82,6 +82,43 @@ class CentralStore:
                 from sqlalchemy import text
                 connection.execute(text("SELECT geom FROM vial.observations LIMIT 0"))
 
+    def shared_map_page(self, limit, offset):
+        from .shared_map import map_features
+        with self.engine.connect() as connection:
+            rows = connection.execute(select(jobs.c.id, jobs.c.result)
+                .where(jobs.c.status == 'COMPLETED').order_by(jobs.c.created_at.desc(), jobs.c.id)
+                .limit(limit + 1).offset(offset)).all()
+        features, omitted = [], 0
+        detection_summary = dict(evaluated_trips=0, not_evaluated_trips=0, pending_trips=0,
+                                 failed_trips=0, unlocated_candidates=0, truncated_trips=0)
+        for job_id, result in rows[:limit]:
+            items, missing = map_features(job_id, result or {})
+            features.extend(items)
+            omitted += missing
+            snapshot = (result or {}).get('shared_detection') or {}
+            status = snapshot.get('status')
+            key = ('evaluated_trips' if status == 'EVALUATED' else
+                   'pending_trips' if not status else
+                   'failed_trips' if status in {'ANALYSIS_FAILED', 'ORIGINAL_UNAVAILABLE'} else 'not_evaluated_trips')
+            detection_summary[key] += 1
+            detection_summary['unlocated_candidates'] += snapshot.get('unlocated_count', 0)
+            detection_summary['truncated_trips'] += bool(snapshot.get('truncated'))
+        return {'type': 'FeatureCollection', 'features': features, 'scope': 'AUTHENTICATED',
+                'trips_in_page': min(limit, len(rows)), 'unlocated_reports': omitted,
+                'detection_summary': detection_summary,
+                'next_offset': offset + limit if len(rows) > limit else None}
+
+    def save_shared_detection(self, job_id, snapshot):
+        # Analysis runs outside this short transaction. Lock only while replacing
+        # this projection so concurrent writers preserve the inspection fields.
+        with self.engine.begin() as connection:
+            result = connection.scalar(select(jobs.c.result).where(
+                jobs.c.id == job_id, jobs.c.status == 'COMPLETED').with_for_update())
+            if result is None:
+                raise LookupError('Completed job not found')
+            connection.execute(jobs.update().where(jobs.c.id == job_id, jobs.c.status == 'COMPLETED')
+                .values(result={**result, 'shared_detection': snapshot}))
+
     def create_job(self, identity: Identity, record: dict, *, max_jobs_24h=None, max_bytes_24h=None):
         with self.engine.begin() as connection:
             if (max_jobs_24h is not None or max_bytes_24h is not None) and self.engine.dialect.name == "postgresql":
@@ -130,6 +167,21 @@ class CentralStore:
             rows = connection.execute(select(jobs).where(jobs.c.owner_id == owner_id)
                                       .order_by(jobs.c.created_at.desc(), jobs.c.id).limit(limit).offset(offset)).mappings()
             return [self.view(row) for row in rows]
+
+    def analyst_job(self, job_id, analyst_id):
+        with self.engine.connect() as connection:
+            row = connection.execute(select(jobs).where(jobs.c.id == job_id)).mappings().first()
+            return {**self.view(row), 'archive_download_allowed': row['owner_id'] == analyst_id} if row else None
+
+    def analyst_jobs(self, analyst_id, limit, offset):
+        with self.engine.connect() as connection:
+            rows = connection.execute(select(jobs).order_by(jobs.c.created_at.desc(), jobs.c.id)
+                                      .limit(limit).offset(offset)).mappings()
+            return [{**self.view(row), 'archive_download_allowed': row['owner_id'] == analyst_id} for row in rows]
+
+    def analyst_result(self, job_id):
+        with self.engine.connect() as connection:
+            return connection.scalar(select(jobs.c.result).where(jobs.c.id == job_id))
 
     def get_result(self, job_id: UUID, owner_id: UUID) -> dict | None:
         with self.engine.connect() as connection:

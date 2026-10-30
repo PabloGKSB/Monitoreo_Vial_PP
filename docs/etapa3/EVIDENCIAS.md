@@ -1,9 +1,10 @@
 # Evidencias de inicio de Etapa 3
 
-Corte inicial: **2026-10-09**. Actualizacion de integracion: **2026-10-16**.
+Corte inicial: **2026-10-09**. Actualizacion documental: **2026-10-30**.
 Este registro distingue inspeccion actual, resultados historicos y trabajo
-planificado. No se modificaron RAW ni la APK durante esta
-revision. Las rutas del proyecto Android son locales al equipo de Pablo.
+planificado. EV-01 a EV-16 conservan el alcance de sus fechas. EV-17 a EV-23
+registran los incrementos posteriores; no se interpretan sus resultados como
+si se hubieran obtenido en los cortes antiguos. Los RAW se conservan intactos.
 
 ## Fuentes verificadas
 
@@ -26,8 +27,20 @@ revision. Las rutas del proyecto Android son locales al equipo de Pablo.
 | EV-15 | [Conexion real y limites](INTEGRACION_SUPABASE.md), [rol backend](../../migrations/versions/0002_backend_role.py), [pruebas runtime](../../tests/test_backend_postgres_live.py) | 16/10: proyecto monitoreo-vial conectado, revisiones 0001/0002 aplicadas, PostGIS/RLS/FK comprobados, rol sin BYPASSRLS y TLS cliente-pooler verify-full. Siete pruebas runtime aprobadas con rollback y arranque central 200/401. Cero cuentas Auth; login real y TLS pooler-Postgres pendientes. Sin despliegue ni cambios Android. |
 | EV-16 | [Validacion de cuentas/cliente](VALIDACION_CUENTAS_CLIENTE.md), [cliente](../../web/client.js), [prueba integrada](../../scripts/validate_accounts.py), [despliegue preparado](../../deploy/README.md) | 16/10: dos correos confirmados por Pablo, dos cuentas con ZIP real completado, mapas/resultados/originales y ocho accesos cruzados 404. Renovacion y cierre reales; cliente probado en Edge sin errores JS o tokens persistentes. 106 pruebas Python aprobadas y siete JS. Respaldo local verificado y retencion simulada. Docker sin ejecutar; Railway, TLS upstream, respaldo externo/restauracion y APK pendientes. |
 
-Proyecto Android:
-`C:/Users/GOMEPAB/AndroidStudioProjects/AnotadorVial`.
+## Incrementos posteriores al corte del 16 de octubre
+
+| ID | Fecha y fuente | Evidencia y limite |
+|---|---|---|
+| EV-17 | 18/10: [TLS y contenedor](../../deploy/VALIDACION.md), [recuperacion](../../deploy/RECUPERACION.md), [Actions 39156129313](https://github.com/PabloGKSB/Monitoreo_Vial_PP/actions/runs/39156129313) | Ambos tramos TLS verificados. Commit 78f1ac9: build Linux y restauracion sintetica PostGIS aprobados, hashes/SRID/aislamiento comprobados. El registro privado recovery-run-39156129313.json conserva resultado y limites: no se recuperaron Auth ni copia externa real ni se desplego Railway. |
+| EV-18 | 23/10: [roles/mapa/APK](../../deploy/ROLES_MAPA_APK.md), [integracion V0](../../deploy/INTEGRACION_V0.md), [Google](../../deploy/ACCESO_GOOGLE.md) | Google PKCE, permisos firmados de usuario/analista y V0 integrado en web/Android. El titular autorizo compartir recorridos completos entre autenticados y analisis de cargas ajenas por el analista; originales descargables limitados a su propietario. No hay mapa anonimo. Nueva captura propia seguida de carga sigue pendiente de aceptacion. |
+| EV-19 | 23/10: [detector compartido](../../src/shared_detection.py), [pruebas](../../tests/test_shared_detection.py), registros privados shared-detection-backfill-report.json y shared-detection-phone-report.json | Seis trabajos EVALUATED, 53 candidatos y 53 marcadores rojos en telefono. Inspeccion/originales conservados, sin cambios de esquema. Proyeccion experimental con bloqueo por calidad/cortes, no confirmacion de baches ni precision/recall por evento. |
+| EV-20 | 23/10: [diseno Android](../../deploy/DISENO_APK.md), registro privado design-review/report.json | Interfaz reorganizada, APK compilada y 30 pruebas unitarias historicas aprobadas. Revision visual directa de navegacion y temas en telefono; cero capturas iniciadas/cargas durante esa revision. Instrumentacion no termino y no cuenta como aprobada. |
+| EV-21 | 25/10: [infraestructura Railway](../../deploy/DESPLIEGUE_RAILWAY.md), lectura/comparacion privada de variables | CLI autenticada, Hobby activo, servicio privado, volumen 5 GB, dominio y 14 variables verificados; una replica, limites 1 CPU/1 GB. Cero despliegues activos en ese corte. Respaldo PostgreSQL/Auth y copia externa de originales pendientes; no se reinicio API local. |
+| EV-22 | 30/10: revision para entrega; borrador Word, fuente y agenda conservados localmente fuera de Git | Ejecuciones nuevas: pytest 147 aprobadas/8 omitidas/2 avisos en 17,62 s; cliente web 14 aprobadas; APK compilada y Android 30 unitarias aprobadas con --rerun-tasks, XML de las 12:22 UTC. Rubrica 2026 contrastada y plantilla Word del autor identificada. Retroalimentacion etapa 2 transcrita por Pablo: nota 7.0, sin correcciones especificas. Ensayo fisico del dia y version final de informe pendientes al crear este registro. |
+| EV-23 | 30/10: [resultado del ensayo real](RESULTADO_ANOTACION_2026_10_30.md), [protocolo](ENSAYO_ANOTACION_2026_10_30.md), informes privados e3-annotation/report.json y e3-annotation-gps/report.json | UI y burbuja: dos marcas, deshacer segunda, cerrar y exportar desde APK; snapshots intermedios, ID, relojes, CRC/SHA y lectura V0 comprobados. Guardia sin marcas conserva inicio y muestra aviso. Duraciones 74,853/223,639 s, cero descartes y pendientes. GPS no recibio fijaciones; V0 INVALID/BLOCKED_INVALID, evento null. T-09/E3-02 verificadas; T-07 sigue parcial por V1. Dos ensayos locales conservados, cero subidas; preferencias restauradas. |
+
+Proyecto Android actual:
+`App_apk/AnotadorVial`, dentro de este repositorio.
 Archivos comprobados bajo `app/src/main/java/com/monitoreovial/anotador/`:
 `MainActivity.kt`, `OverlayService.kt`, `ui/MonitoringApp.kt`,
 `session/SessionClock.kt`, `storage/AnnotationCsvStore.kt`,
@@ -47,25 +60,28 @@ Los informes de campanas identifican sus entradas y ejecuciones. Los RAW y
 outputs pueden estar excluidos de Git; conservar sus hashes y el paquete
 experimental para reproducirlos sin publicar trayectorias privadas.
 
-## Restricciones del corte
+## Restricciones vigentes al actualizar el registro
 
 - La captura prolongada tiene huecos y descartes. Su causa no esta aislada.
-- La lectura nativa esta resuelta para inspeccion; no equivale a un detector
-  nativo validado ni al contrato V1 completo.
+- La lectura nativa esta resuelta y hay deteccion compartida experimental;
+  no equivale a un detector nativo validado ni al contrato V1 completo.
 - Los tests de software no miden error GPS real, bateria o repetibilidad fisica.
 - Los experimentos por ventanas no ofrecen FP/km ni matching de episodios.
-- No se verificaron proveedor, plan contratado, URL desplegada o sincronizacion
-  con GitHub. Railway es una alternativa planificada, sin compra o despliegue.
+- Railway y Hobby fueron verificados el 25/10; la infraestructura no acredita
+  URL operativa ni despliegue terminado. Los cambios posteriores a 78f1ac9
+  permanecen locales segun la revision de Git del 30/10.
 
 ## Retroalimentacion de Etapa 2
 
-Ultimo dato comunicado: el 02/10 Pablo habia enviado Etapa 2 y aun no tenia
-retroalimentacion. Al corte del 09/10 no se ha aportado una respuesta posterior.
+El 30/10 Pablo transcribio la respuesta del profesor a Etapa 2: «Hola Pablo.
+Muy buen Informe Etapa 2. Te he calificado con Nota 7.0». No comunico
+correcciones especificas. La fecha exacta y encabezado del correo no se han
+adjuntado; el 30/10 corresponde a su registro en esta revision.
 
 | ID | Comentario y origen | Fecha | Cambio asociado | Evidencia de comprobacion | Estado |
 |---|---|---|---|---|---|
-| FB-01 | Pendiente de recibir/registrar | Pendiente | Se definira a partir del comentario real | Correo original y resultado de la accion | PENDIENTE |
+| FB-01 | Informe de Etapa 2 valorado positivamente, nota 7.0; transcripcion del autor | Correo: fecha no registrada; comunicado 30/10 | Se mantiene la linea base; no se derivan correcciones especificas. Mejoras internas documentadas en EV-17/22 y cambios de alcance en EV-18. | Transcripcion del usuario; cabecera original pendiente si se requiere | REGISTRADA; sin correcciones especificas |
 
-Cuando llegue: registrar el texto o una sintesis fiel, desglosar observaciones
-accionables y enlazar sus subtareas y pruebas. Si no hay correcciones, registrar
-esa circunstancia con el correo; no inventar cambios pedidos por el profesor.
+La nota de Etapa 2 no sustituye la evaluacion de Etapa 3. Si se comunica alguna
+observacion adicional, agregarla con su fuente y enlazar accion/comprobacion;
+no atribuir las mejoras tecnicas internas a correcciones docentes inexistentes.

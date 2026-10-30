@@ -22,6 +22,8 @@ def identities(monkeypatch):
         now = int(time.time())
         claims = {"sub": str(user_id), "iss": verifier.issuer, "aud": "authenticated",
                   "role": "authenticated", "iat": now, "exp": now+600}
+        if user_id == owner_a:
+            claims['app_metadata'] = {'vial_role': 'analyst'}
         claims.update(changes)
         claims = {key: value for key, value in claims.items() if value is not None}
         return jwt.encode(claims, private, algorithm="ES256", headers={"kid": "fixture-key"})

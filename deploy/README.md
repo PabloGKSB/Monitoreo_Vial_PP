@@ -1,6 +1,12 @@
 # Preparacion de despliegue de Monitoreo Vial
 
-Actualizado: 2026-10-18. Estado: **validacion en curso, sin publicar en Railway**.
+Actualizado: 2026-10-25. Estado: **infraestructura Railway creada; aplicacion sin desplegar**.
+El estado actual, recursos, controles de gasto y bloqueos estan en
+[DESPLIEGUE_RAILWAY.md](DESPLIEGUE_RAILWAY.md). El corte de preparacion del
+18 de octubre que sigue debajo conserva su contexto historico; no acredita
+que sus pendientes posteriores sigan todos vigentes.
+
+Revision inicial del 18 de octubre:
 Railway ya esta conectado: usuario `pablogksb`, workspace personal
 `pablogksb's Projects`, sin proyectos accesibles en la revision del 18 de octubre.
 El usuario confirma plan Hobby de US$5; el conector no permitio consultar
@@ -13,6 +19,12 @@ esta en [OPERACION.md](OPERACION.md). Ninguna propuesta equivale a un recurso
 provisionado, una suscripcion aprobada o una validacion completada.
 El resultado actual de las comprobaciones se registra en
 [VALIDACION.md](VALIDACION.md).
+La preparacion del acceso con Google y su aceptacion manual pendiente se
+documentan en [ACCESO_GOOGLE.md](ACCESO_GOOGLE.md).
+La recuperacion de las funciones del prototipo en el cliente con cuentas esta
+en [INTEGRACION_V0.md](INTEGRACION_V0.md); sigue en preparacion local.
+Los permisos de usuario/analista y el mapa compartido de web/Android se
+describen en [ROLES_MAPA_APK.md](ROLES_MAPA_APK.md).
 El incremento de restauracion y su ensayo descartable se documentan en
 [RECUPERACION.md](RECUPERACION.md); el job PostgreSQL/PostGIS nuevo aun no
 se ha ejecutado.
