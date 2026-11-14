@@ -61,7 +61,9 @@ class TripAnalyzer:
             return AnalysisResult(trip, quality, pd.DataFrame(),
                                   PreprocessingInfo(0.0, "not processed: inspection", 0.0),
                                   pd.DataFrame(), events, gps, pd.DataFrame(), summary, self.config)
-        processed, preprocessing_info = preprocess_accelerometer(trip.sensors["accelerometer"], self.config)
+        processed, preprocessing_info = preprocess_accelerometer(
+            trip.sensors["accelerometer"], self.config,
+            trip.sensors.get("gravity") if self.config.signal_component == "vertical" else None)
         features = extract_window_features(processed, self.config)
         gps = prepare_gps(trip.sensors["gps"])
         candidates = len(features)

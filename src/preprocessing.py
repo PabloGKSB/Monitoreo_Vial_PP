@@ -38,8 +38,28 @@ def _filter(values: np.ndarray, cutoff_hz: float, sampling_hz: float, kind: str)
         return values.copy()
 
 
+def _gravity_direction(gravity: pd.DataFrame, elapsed: np.ndarray) -> np.ndarray:
+    """Unit 'down' vectors from a gravity sensor, interpolated to ``elapsed``.
+
+    Times outside the sensor range take the nearest sensor value; a block with
+    no overlap at all is rejected rather than projected on a guessed direction.
+    """
+
+    columns = ["seconds_elapsed", "x", "y", "z"]
+    values = gravity[columns].apply(pd.to_numeric, errors="coerce").dropna().sort_values("seconds_elapsed")
+    values = values.drop_duplicates("seconds_elapsed")
+    if len(values) < 2:
+        raise ValueError("gravity sensor has fewer than two usable samples")
+    times = values["seconds_elapsed"].to_numpy(float)
+    if elapsed.max() < times[0] or elapsed.min() > times[-1]:
+        raise ValueError("gravity sensor does not overlap the accelerometer block")
+    axes = np.column_stack([np.interp(elapsed, times, values[c].to_numpy(float)) for c in ("x", "y", "z")])
+    norm = np.linalg.norm(axes, axis=1, keepdims=True)
+    return np.divide(axes, norm, out=np.zeros_like(axes), where=norm > np.finfo(float).eps)
+
+
 def _preprocess_block(
-    frame: pd.DataFrame, config: AnalysisConfig | None = None
+    frame: pd.DataFrame, config: AnalysisConfig | None = None, gravity_sensor: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, PreprocessingInfo]:
     """Compute raw magnitude, dynamic magnitude, smoothing and jerk.
 
@@ -61,6 +81,7 @@ def _preprocess_block(
     raw_magnitude = np.linalg.norm(axes, axis=1)
     median_magnitude = float(np.median(raw_magnitude))
 
+    gravity = None
     if 6.0 <= median_magnitude <= 13.0:
         gravity = _filter(axes, config.gravity_cutoff_hz, sampling_hz, "lowpass")
         dynamic_axes = axes - gravity
@@ -70,6 +91,22 @@ def _preprocess_block(
         gravity_method = "input treated as linear acceleration"
 
     dynamic_magnitude = np.linalg.norm(dynamic_axes, axis=1)
+    if config.signal_component == "vertical":
+        # The direction comes from the phone's gravity sensor when present (as in
+        # the exploratory analysis), else from the low-pass estimate. Without
+        # either, the vertical is unknown: never fall back to the magnitude.
+        if gravity_sensor is not None and not gravity_sensor.empty:
+            down = _gravity_direction(gravity_sensor, elapsed)
+            gravity_method += "; vertical projection (gravity sensor)"
+        elif gravity is not None:
+            norm = np.linalg.norm(gravity, axis=1, keepdims=True)
+            down = np.divide(gravity, norm, out=np.zeros_like(gravity), where=norm > np.finfo(float).eps)
+            gravity_method += "; vertical projection (low-pass gravity)"
+        else:
+            raise ValueError("signal_component='vertical' requires a gravity sensor or accelerometer input that includes gravity")
+        # The rest of the pipeline reads 'dynamic_magnitude': in vertical mode it
+        # holds |a_dyn . g_hat| instead of |a_dyn|.
+        dynamic_magnitude = np.abs(np.einsum("ij,ij->i", dynamic_axes, down))
     smoothed = _filter(dynamic_magnitude, config.smoothing_cutoff_hz, sampling_hz, "lowpass")
     jerk = np.zeros_like(smoothed)
     valid_delta = np.diff(elapsed) > 0
@@ -84,7 +121,7 @@ def _preprocess_block(
 
 
 def preprocess_accelerometer(
-    frame: pd.DataFrame, config: AnalysisConfig | None = None
+    frame: pd.DataFrame, config: AnalysisConfig | None = None, gravity: pd.DataFrame | None = None,
 ) -> tuple[pd.DataFrame, PreprocessingInfo]:
     """Filter independent continuous blocks; never fill missing samples."""
     config = config or AnalysisConfig()
@@ -110,7 +147,7 @@ def preprocess_accelerometer(
     for block, rows in valid.groupby("signal_block", sort=True):
         if len(rows) < config.minimum_samples_per_window:
             continue
-        processed, info = _preprocess_block(rows, config)
+        processed, info = _preprocess_block(rows, config, gravity)
         processed["signal_block"] = int(block)
         pieces.append(processed)
         infos.append(info)

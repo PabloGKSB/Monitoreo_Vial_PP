@@ -1,0 +1,113 @@
+{
+  "frozen_on": "2026-11-14",
+  "task": "T-11",
+  "protocol": "docs/etapa3/T11_SENSIBILIDAD.md",
+  "statement": "Configuracion elegida con datos de exploracion (Monte Oscuro y Las Mariposas, 25/09/2026) antes de abrir el recorrido reservado. No modificar: si cambia, crear un archivo nuevo con fecha y motivo.",
+  "decision": "change_to_candidate",
+  "gain_matches": 11,
+  "analysis_config": {
+    "window_seconds": 0.5,
+    "window_overlap": 0.5,
+    "event_merge_seconds": 1.0,
+    "gps_max_time_difference": 2.0,
+    "road_segment_meters": 20.0,
+    "annotation_tolerance_seconds": 5.0,
+    "gap_factor": 8.0,
+    "minimum_gap_seconds": 1.0,
+    "minimum_samples_per_window": 5,
+    "gravity_cutoff_hz": 0.35,
+    "smoothing_cutoff_hz": 12.0,
+    "detector_threshold": 3.25,
+    "detector_min_baseline_windows": 10,
+    "detector_weights": [
+      0.25,
+      0.2,
+      0.2,
+      0.2,
+      0.15
+    ],
+    "signal_component": "vertical"
+  },
+  "matching": {
+    "min_lag_s": 1.0,
+    "max_lag_s": 4.5,
+    "expected_lag_s": 2.5
+  },
+  "labels": [
+    "BACHE",
+    "CAMINO_MALO"
+  ],
+  "rule": {
+    "max_alerts_per_km": 5.0,
+    "tie_matches": 1,
+    "min_gain_matches": 3,
+    "baseline_signal": "magnitude",
+    "baseline_window": 0.5,
+    "baseline_threshold": 3.5
+  },
+  "grid": {
+    "thresholds": [
+      2.5,
+      2.75,
+      3.0,
+      3.25,
+      3.5,
+      3.75,
+      4.0,
+      4.25,
+      4.5,
+      4.75,
+      5.0,
+      5.25,
+      5.5,
+      5.75,
+      6.0
+    ],
+    "windows": [
+      0.25,
+      0.5,
+      1.0
+    ],
+    "signals": [
+      "magnitude",
+      "vertical"
+    ]
+  },
+  "exploration_metrics": {
+    "chosen": {
+      "signal_component": "vertical",
+      "window_seconds": 0.5,
+      "threshold": 3.25,
+      "route": "TOTAL",
+      "references": 46,
+      "detections": 62,
+      "matched": 30,
+      "distance_km": 13.684335456913573,
+      "recall": 0.6521739130434783,
+      "recall_ci95_low": 0.5076979217727255,
+      "recall_ci95_high": 0.7731919373008194,
+      "alerts_per_km": 4.530727867291246,
+      "unreferenced_per_km": 2.338440189569675
+    },
+    "baseline": {
+      "signal_component": "magnitude",
+      "window_seconds": 0.5,
+      "threshold": 3.5,
+      "route": "TOTAL",
+      "references": 46,
+      "detections": 37,
+      "matched": 19,
+      "distance_km": 13.684335456913573,
+      "recall": 0.41304347826086957,
+      "recall_ci95_low": 0.2828839329710102,
+      "recall_ci95_high": 0.5566075761298211,
+      "alerts_per_km": 2.7038214691899367,
+      "unreferenced_per_km": 1.315372606632942
+    }
+  },
+  "inputs_sha256": {
+    "Data\\processed\\uploads\\Monte_Oscuro-2026-09-25_21-48-30_b3ce50ea6d8d.zip": "b3ce50ea6d8db2355a40541513444db16c5fc134b89f674e89227ca1c9e961c6",
+    "Data\\processed\\uploads\\Las_Mariposas-2026-09-25_22-01-43_586cc51efd71.zip": "586cc51efd71358ee9e4bf9879d2d27608dff5d4cf51725da653527dd10e2d3a",
+    "outputs\\reports\\campana_2026_09_25\\20260926T141000184380Z\\annotations.csv": "6966507fa852342ee538c672bb29c3cc52225cd2fe5b17524e23851a8decd886"
+  }
+}

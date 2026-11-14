@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
+SIGNAL_COMPONENTS = ("magnitude", "vertical")
+
 
 @dataclass(frozen=True, slots=True)
 class AnalysisConfig:
@@ -23,6 +25,9 @@ class AnalysisConfig:
     detector_threshold: float = 3.5
     detector_min_baseline_windows: int = 10
     detector_weights: tuple[float, ...] = (0.25, 0.20, 0.20, 0.20, 0.15)
+    # "magnitude": |dynamic acceleration| (V0 default). "vertical": absolute
+    # projection of the dynamic acceleration on the estimated gravity direction.
+    signal_component: str = "magnitude"
 
     def __post_init__(self) -> None:
         if self.window_seconds <= 0:
@@ -33,6 +38,8 @@ class AnalysisConfig:
             raise ValueError("road_segment_meters must be positive")
         if len(self.detector_weights) != 5 or sum(self.detector_weights) <= 0:
             raise ValueError("detector_weights must contain five positive-total weights")
+        if self.signal_component not in SIGNAL_COMPONENTS:
+            raise ValueError("signal_component must be one of: " + ", ".join(SIGNAL_COMPONENTS))
 
     def to_dict(self) -> dict[str, object]:
         """Return parameters in a JSON-serializable form."""
