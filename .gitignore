@@ -195,6 +195,10 @@ Desktop.ini
 !/docs/etapa3/VALIDACION_CUENTAS_CLIENTE.md
 !/docs/etapa3/ENSAYO_ANOTACION_2026_10_30.md
 !/docs/etapa3/RESULTADO_ANOTACION_2026_10_30.md
+!/docs/etapa3/T12_MATCHING.md
+!/docs/etapa3/T11_SENSIBILIDAD.md
+!/docs/etapa3/DECISIONES_ETAPA4.md
+!/docs/etapa3/PLAN_ETAPA4.md
 
 # Deployment guides and build inputs; arbitrary runtime files are excluded.
 /deploy/*
