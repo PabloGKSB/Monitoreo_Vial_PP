@@ -82,18 +82,24 @@ class CentralStore:
                 from sqlalchemy import text
                 connection.execute(text("SELECT geom FROM vial.observations LIMIT 0"))
 
-    def shared_map_page(self, limit, offset):
-        from .shared_map import map_features
+    def shared_map_page(self, limit, offset, *, since=None, until=None, kinds=None, event_types=None, bbox=None):
+        from .shared_map import filter_features, map_features
+        # Date filters run in SQL so that pagination over trips stays exact;
+        # kind/type/area filters apply to the features of each page.
+        query = select(jobs.c.id, jobs.c.result).where(jobs.c.status == 'COMPLETED')
+        if since is not None:
+            query = query.where(jobs.c.created_at >= since)
+        if until is not None:
+            query = query.where(jobs.c.created_at < until)
         with self.engine.connect() as connection:
-            rows = connection.execute(select(jobs.c.id, jobs.c.result)
-                .where(jobs.c.status == 'COMPLETED').order_by(jobs.c.created_at.desc(), jobs.c.id)
+            rows = connection.execute(query.order_by(jobs.c.created_at.desc(), jobs.c.id)
                 .limit(limit + 1).offset(offset)).all()
         features, omitted = [], 0
         detection_summary = dict(evaluated_trips=0, not_evaluated_trips=0, pending_trips=0,
                                  failed_trips=0, unlocated_candidates=0, truncated_trips=0)
         for job_id, result in rows[:limit]:
             items, missing = map_features(job_id, result or {})
-            features.extend(items)
+            features.extend(filter_features(items, kinds=kinds, event_types=event_types, bbox=bbox))
             omitted += missing
             snapshot = (result or {}).get('shared_detection') or {}
             status = snapshot.get('status')
@@ -106,7 +112,10 @@ class CentralStore:
         return {'type': 'FeatureCollection', 'features': features, 'scope': 'AUTHENTICATED',
                 'trips_in_page': min(limit, len(rows)), 'unlocated_reports': omitted,
                 'detection_summary': detection_summary,
-                'next_offset': offset + limit if len(rows) > limit else None}
+                'next_offset': offset + limit if len(rows) > limit else None,
+                'filters': {'since': since.isoformat() if since else None, 'until': until.isoformat() if until else None,
+                            'kind': sorted(kinds) if kinds else None, 'event_type': sorted(event_types) if event_types else None,
+                            'bbox': list(bbox) if bbox else None}}
 
     def save_shared_detection(self, job_id, snapshot):
         # Analysis runs outside this short transaction. Lock only while replacing

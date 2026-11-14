@@ -50,3 +50,45 @@ def map_features(job_id, result):
             features.append({'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [lon, lat]},
                              'properties': properties})
     return features, omitted
+
+
+FEATURE_KINDS = ('route', 'report', 'candidate')
+
+
+def _inside(coordinate, bbox):
+    lon, lat = coordinate[:2]
+    return bbox[0] <= lon <= bbox[2] and bbox[1] <= lat <= bbox[3]
+
+
+def _coordinates(geometry):
+    kind, coords = geometry.get('type'), geometry.get('coordinates') or []
+    if kind == 'Point':
+        return [coords]
+    if kind == 'LineString':
+        return coords
+    if kind == 'MultiLineString':
+        return [point for line in coords for point in line]
+    return []
+
+
+def filter_features(features, *, kinds=None, event_types=None, bbox=None):
+    """Keep features by kind, event type and area.
+
+    ``bbox`` is ``(min_lon, min_lat, max_lon, max_lat)``. A point must lie inside
+    it; a route is kept whole when at least one of its vertices lies inside (it
+    is not clipped). ``event_types`` applies to reports and candidates; routes
+    have no event type and are only filtered by ``kinds`` and ``bbox``.
+    """
+    kinds = set(kinds) if kinds else None
+    event_types = set(event_types) if event_types else None
+    kept = []
+    for feature in features:
+        properties = feature.get('properties', {})
+        if kinds is not None and properties.get('kind') not in kinds:
+            continue
+        if event_types is not None and properties.get('kind') != 'route' and properties.get('event_type') not in event_types:
+            continue
+        if bbox is not None and not any(_inside(point, bbox) for point in _coordinates(feature.get('geometry', {}))):
+            continue
+        kept.append(feature)
+    return kept

@@ -34,6 +34,21 @@ cargas ejecutan el detector V0 con umbral comun 3,5 y publican sus posibles
 baches en rojo, diferenciados de las marcas manuales naranjas. Son candidatos
 experimentales por revisar: no confirman un bache ni su gravedad fisica.
 
+Filtros opcionales (T-18, 14/11/2026), combinables y validados con 422:
+
+| Parametro | Formato | Efecto |
+|---|---|---|
+| `since`, `until` | ISO 8601 con zona horaria | Fecha de **carga** del trabajo, `since <= fecha < until`. Se aplica en SQL, asi que la paginacion por recorridos sigue siendo exacta. |
+| `kind` | repetible: `route`, `report`, `candidate` | Tipos de elemento del mapa. |
+| `event_type` | repetible, hasta 10, 64 caracteres | Tipo de marca o candidato (por ejemplo `BACHE`, `CAMINO_MALO`, `POSSIBLE_POTHOLE`). No afecta a las trayectorias. |
+| `bbox` | `min_lon,min_lat,max_lon,max_lat` (WGS84) | Area. Un punto debe quedar dentro; una trayectoria se conserva completa si algun vertice queda dentro (no se recorta). |
+
+Los filtros de tipo y area se aplican a los elementos de cada pagina: una pagina
+puede traer recorridos sin elementos visibles y `next_offset` sigue avanzando por
+recorridos. La respuesta incluye `filters` con los valores aplicados. La fecha es
+la de carga, no la de captura. Web y APK aun no ofrecen controles para estos
+filtros.
+
 El analisis del mapa activa expresamente el modo experimental para capturas
 `capture-preview-2`. Los valores por defecto del V0 individual y el contrato de
 inspeccion conservan su politica anterior. El modo comunitario mantiene el

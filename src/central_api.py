@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from hashlib import sha256
 import logging
+import math
 import os
 import shutil
 from pathlib import Path
@@ -27,6 +28,7 @@ from .web_client import mount_client
 from .deployment import public_origin
 from .v0_web import AnalysisParameters, V0Workspace
 from .shared_detection import analyze_shared_detection, unavailable_detection
+from .shared_map import FEATURE_KINDS
 
 LOGGER = logging.getLogger(__name__)
 bearer = HTTPBearer(auto_error=False)
@@ -142,8 +144,20 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
 
     @application.get("/v1/map")
     def shared_map(user: User, limit: Annotated[int, Query(ge=1, le=50)] = 20,
-                   offset: Annotated[int, Query(ge=0, le=100000)] = 0):
-        return store.shared_map_page(limit, offset)
+                   offset: Annotated[int, Query(ge=0, le=100000)] = 0,
+                   since: datetime | None = None, until: datetime | None = None,
+                   kind: Annotated[list[str] | None, Query(max_length=3)] = None,
+                   event_type: Annotated[list[str] | None, Query(max_length=10)] = None,
+                   bbox: Annotated[str | None, Query(max_length=100)] = None):
+        since, until = (_utc(value) for value in (since, until))
+        if since and until and since >= until:
+            raise HTTPException(422, "since debe ser anterior a until")
+        if kind and not set(kind) <= set(FEATURE_KINDS):
+            raise HTTPException(422, "kind admite: " + ", ".join(FEATURE_KINDS))
+        if event_type and any(not value or len(value) > 64 for value in event_type):
+            raise HTTPException(422, "event_type invalido")
+        return store.shared_map_page(limit, offset, since=since, until=until, kinds=kind,
+                                     event_types=event_type, bbox=_bbox(bbox))
 
     @application.get("/v1/jobs", response_model=list[JobView])
     def history(user: User, limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -303,6 +317,28 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
             "Content-Security-Policy": "sandbox"})
 
     return application
+
+
+def _utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        raise HTTPException(422, "Las fechas requieren zona horaria (por ejemplo 2026-11-14T00:00:00Z)")
+    return value.astimezone(timezone.utc)
+
+
+def _bbox(text: str | None):
+    """Parse ``min_lon,min_lat,max_lon,max_lat`` (WGS84) or reject it with 422."""
+    if text is None:
+        return None
+    try:
+        values = tuple(float(part) for part in text.split(","))
+    except ValueError:
+        values = ()
+    if (len(values) != 4 or not all(math.isfinite(v) for v in values)
+            or not (-180 <= values[0] < values[2] <= 180 and -90 <= values[1] < values[3] <= 90)):
+        raise HTTPException(422, "bbox debe ser min_lon,min_lat,max_lon,max_lat con minimos menores que maximos")
+    return values
 
 
 def app_from_env() -> FastAPI:
