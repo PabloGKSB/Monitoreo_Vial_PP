@@ -5,7 +5,7 @@ from pathlib import Path
 import threading
 import time
 from uuid import uuid4
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from fastapi.testclient import TestClient
 import pandas as pd
@@ -14,15 +14,17 @@ import pytest
 from src import api
 
 
-def capture_bytes(*, version="capture-preview-2", invalid_gps=False, legacy=False):
+def capture_bytes(*, version="capture-preview-2", invalid_gps=False, legacy=False, session_id="fixture"):
     stream = io.BytesIO()
     epoch, origin = 1790614908223, 242845907000000
     elapsed = [0, 1, 75, 76]
     clock = {"sensor_timestamp_ns": [origin + t * 10**9 for t in elapsed],
              "epoch_ms_derived": [epoch + t * 1000 for t in elapsed], "seconds_elapsed": elapsed}
     with ZipFile(stream, "w") as archive:
+        def write(name, content):
+            archive.writestr(ZipInfo(name, date_time=(2026, 9, 28, 0, 0, 0)), content)
         if not legacy:
-            archive.writestr("metadata.json", json.dumps({
+            write("metadata.json", json.dumps({
                 "schema_version": version, "origin_monotonic_ns": str(origin),
                 "origin_epoch_ms": epoch, "annotation_origin_monotonic_ms": origin // 10**6,
                 "annotations_file": "marks.csv", "state": "COMPLETED", "queue_dropped": 2,
@@ -31,12 +33,12 @@ def capture_bytes(*, version="capture-preview-2", invalid_gps=False, legacy=Fals
         gps = pd.DataFrame({**clock, "latitude": [100]*4 if invalid_gps else [-38.7, -38.7001, -38.71, -38.7101],
                             "longitude": [-72.6]*4, "speed_mps": [None]*4,
                             "horizontal_accuracy_m": [4]*4})
-        archive.writestr("accelerometer.csv" if legacy else "linear_acceleration.csv", accel.to_csv(index=False))
-        archive.writestr("Location.csv" if legacy else "gps.csv", gps.to_csv(index=False))
+        write("accelerometer.csv" if legacy else "linear_acceleration.csv", accel.to_csv(index=False))
+        write("Location.csv" if legacy else "gps.csv", gps.to_csv(index=False))
         if not legacy:
-            marks = pd.DataFrame({"trip_id": ["fixture"], "epoch_ms": [epoch + 1000],
+            marks = pd.DataFrame({"trip_id": [session_id], "epoch_ms": [epoch + 1000],
                                   "elapsed_ms": [1000], "event_type": ["BACHE"]})
-            archive.writestr("marks.csv", marks.to_csv(index=False))
+            write("marks.csv", marks.to_csv(index=False))
     return stream.getvalue()
 
 

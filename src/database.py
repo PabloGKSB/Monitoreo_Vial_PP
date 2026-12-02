@@ -3,9 +3,9 @@
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import (CheckConstraint, Column, DateTime, Float, ForeignKey,
+from sqlalchemy import (Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey,
                         ForeignKeyConstraint, Index, Integer, JSON, MetaData,
-                        String, Table, UniqueConstraint, Uuid, create_engine, event, func, select, text)
+                        String, Table, UniqueConstraint, Uuid, create_engine, event, func, select, text, true)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
 
@@ -34,6 +34,7 @@ jobs = Table("jobs", metadata,
              Column("filename", String(200), nullable=False),
              Column("upload_bytes", Integer, nullable=False),
              Column("sha256", String(64), nullable=False),
+             Column("replay_canonical", Boolean, nullable=False, server_default=true()),
              Column("error", json_type), Column("result", json_type),
              ForeignKeyConstraint(["trip_id", "owner_id"], ["vial.trips.id", "vial.trips.owner_id"], name="fk_job_trip_owner"),
              CheckConstraint("status IN ('QUEUED','PROCESSING','COMPLETED','FAILED')", name="ck_job_status"),
@@ -48,6 +49,10 @@ observations = Table("observations", metadata,
                      CheckConstraint("latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180", name="ck_observation_coordinates"),
                      CheckConstraint("review_status IN ('PENDING','CONFIRMED','REJECTED')", name="ck_observation_review"))
 Index("ix_jobs_owner_created", jobs.c.owner_id, jobs.c.created_at)
+Index("uq_jobs_owner_sha_active", jobs.c.owner_id, jobs.c.sha256, unique=True,
+      postgresql_where=text("status <> 'FAILED' AND replay_canonical = true"),
+      sqlite_where=text("status <> 'FAILED' AND replay_canonical = true"))
+Index("ix_jobs_queue", jobs.c.status, jobs.c.created_at, jobs.c.id)
 Index("ix_trips_owner_created", trips.c.owner_id, trips.c.created_at)
 
 
@@ -71,6 +76,10 @@ class UploadQuotaExceeded(Exception):
     pass
 
 
+class PendingCapacityExceeded(Exception):
+    pass
+
+
 class CentralStore:
     def __init__(self, engine: Engine):
         self.engine = engine
@@ -78,6 +87,11 @@ class CentralStore:
     def check_schema(self):
         with self.engine.connect() as connection:
             connection.execute(select(jobs).limit(0))
+            from sqlalchemy import inspect
+            schema = 'vial' if self.engine.dialect.name == 'postgresql' else None
+            indexes = {item['name'] for item in inspect(connection).get_indexes('jobs', schema=schema)}
+            if not {'uq_jobs_owner_sha_active', 'ix_jobs_queue'} <= indexes:
+                raise RuntimeError('Apply migration 0003_job_retries before starting this version')
             if self.engine.dialect.name == "postgresql":
                 from sqlalchemy import text
                 connection.execute(text("SELECT geom FROM vial.observations LIMIT 0"))
@@ -128,12 +142,35 @@ class CentralStore:
             connection.execute(jobs.update().where(jobs.c.id == job_id, jobs.c.status == 'COMPLETED')
                 .values(result={**result, 'shared_detection': snapshot}))
 
-    def create_job(self, identity: Identity, record: dict, *, max_jobs_24h=None, max_bytes_24h=None):
+    def find_replay(self, identity: Identity, digest: str):
+        with self.engine.connect() as connection:
+            issuer = connection.scalar(select(users.c.issuer).where(users.c.id == identity.user_id))
+            if issuer is not None and issuer != identity.issuer:
+                raise ValueError('Identity issuer mismatch')
+            row = connection.execute(select(jobs).where(jobs.c.owner_id == identity.user_id,
+                jobs.c.sha256 == digest, jobs.c.status != 'FAILED', jobs.c.replay_canonical.is_(True))).mappings().first()
+            return self.view(row) if row else None
+
+    def create_job(self, identity: Identity, record: dict, *, max_jobs_24h=None, max_bytes_24h=None, max_pending=None):
         with self.engine.begin() as connection:
-            if (max_jobs_24h is not None or max_bytes_24h is not None) and self.engine.dialect.name == "postgresql":
-                # Serialize quota checks for this owner without granting UPDATE on users.
+            if self.engine.dialect.name == 'sqlite':
+                connection.exec_driver_sql('BEGIN IMMEDIATE')
+            if self.engine.dialect.name == "postgresql":
+                if max_pending is not None:
+                    connection.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('vial.admission.v1', 0))"))
+                # Serialize deduplication and quota for this owner without UPDATE on users.
                 connection.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:owner, 0))"),
                                    {"owner": str(identity.user_id)})
+            issuer = connection.scalar(select(users.c.issuer).where(users.c.id == identity.user_id))
+            if issuer is not None and issuer != identity.issuer:
+                raise ValueError('Identity issuer mismatch')
+            existing = connection.execute(select(jobs).where(jobs.c.owner_id == identity.user_id,
+                jobs.c.sha256 == record['sha256'], jobs.c.status != 'FAILED', jobs.c.replay_canonical.is_(True))).mappings().first()
+            if existing:
+                return self.view(existing), True
+            if max_pending is not None and connection.scalar(select(func.count()).select_from(jobs).where(
+                    jobs.c.status.in_(['QUEUED', 'PROCESSING']))) >= max_pending:
+                raise PendingCapacityExceeded('Capacidad de trabajos alcanzada')
             if max_jobs_24h is not None or max_bytes_24h is not None:
                 count, size = connection.execute(select(func.count(), func.coalesce(func.sum(jobs.c.upload_bytes), 0))
                     .where(jobs.c.owner_id == identity.user_id,
@@ -156,6 +193,24 @@ class CentralStore:
                 created_at=datetime.fromisoformat(record["created_at"]),
                 updated_at=datetime.fromisoformat(record["updated_at"]), filename=record["filename"],
                 upload_bytes=record["upload_bytes"], sha256=record["sha256"]))
+            return record, False
+
+    def queued_jobs(self, limit):
+        with self.engine.connect() as connection:
+            rows = connection.execute(select(jobs.c.id, jobs.c.owner_id, jobs.c.filename, jobs.c.sha256, jobs.c.upload_bytes)
+                .where(jobs.c.status == 'QUEUED').order_by(jobs.c.created_at, jobs.c.id).limit(limit)).mappings()
+            return [dict(row) for row in rows]
+
+    def requeue_interrupted(self):
+        # Single process/replica only: accepted files are immutable on its volume.
+        with self.engine.begin() as connection:
+            connection.execute(jobs.update().where(jobs.c.status == 'PROCESSING').values(
+                status='QUEUED', error=None, updated_at=datetime.now(timezone.utc)))
+
+    def requeue_job(self, job_id, owner_id):
+        with self.engine.begin() as connection:
+            connection.execute(jobs.update().where(jobs.c.id == job_id, jobs.c.owner_id == owner_id,
+                jobs.c.status == 'PROCESSING').values(status='QUEUED', updated_at=datetime.now(timezone.utc)))
 
     @staticmethod
     def view(row) -> dict:
@@ -198,9 +253,10 @@ class CentralStore:
 
     def mark_processing(self, job_id: UUID, owner_id: UUID):
         with self.engine.begin() as connection:
-            connection.execute(jobs.update().where(jobs.c.id == job_id, jobs.c.owner_id == owner_id,
+            result = connection.execute(jobs.update().where(jobs.c.id == job_id, jobs.c.owner_id == owner_id,
                                                    jobs.c.status == "QUEUED").values(
                 status="PROCESSING", updated_at=datetime.now(timezone.utc)))
+            return result.rowcount == 1
 
     def complete(self, job_id: UUID, owner_id: UUID, result: dict):
         with self.engine.begin() as connection:

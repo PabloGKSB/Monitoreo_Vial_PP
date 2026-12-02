@@ -47,3 +47,19 @@ El ensayo fisico del 30/10 verifica T-09/E3-02: **8/18 = 44,4 %**, siete
 parciales y tres pendientes. T-07 sigue parcial por el contrato V1. Los dos ZIP
 de ensayo conservaron marcas y relojes; el V0 bloqueo deteccion por GPS sin
 fijaciones. Este resultado no acredita un recorrido georreferenciado nuevo.
+
+Revision del 22/11 (Etapa 4): T-12 y T-11 quedaron verificadas el 14/11,
+por lo que el avance en ese corte era **10/18 = 55,6 %**, seis parciales y dos
+no evidenciadas. El [ensayo de continuidad del 22/11](ENSAYO_CONTINUIDAD_2026_11_22.md)
+completa el diagnostico estacionario E3-12, pero reproduce cortes de sensores/GPS
+con pantalla bloqueada. T-04/T-06 siguen parciales. Supabase fue reactivado y
+la API local responde; Railway conserva su preparacion, sin despliegue operativo.
+
+Actualizacion 30/11: Railway ya funciona desde el 25/11 (EV-28/29). El
+incremento EV-43 incorpora contrato minimo/ficha, filtros APK y cola/reintentos
+locales. EV-44 verifica captura/exportacion/ficha en telefono y cierra T-18 con
+mapa/filtros reales (11/18 en ese corte). EV-45 verifica recuperacion y adopcion
+de CSV + ZIP/contrato minimo: **13/18 = 72,2 % tecnico**, cuatro parciales y una
+no evidenciada. No es el porcentaje global de Etapa 4. Esta revision no despliega
+el incremento del servidor ni repara continuidad bloqueada. Ver
+[detalle y limites](AVANCE_BACKLOG_2026_11_30.md).

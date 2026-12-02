@@ -4,6 +4,8 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY web/build.mjs web/client.js web/session.js web/google-auth.js web/v0-view.js web/index.html web/styles.css web/v0.css ./
 COPY web/shared-map-view.js web/mobile-map.js ./
+COPY web/workspace.js web/view-filters.js web/candidate-labels.js ./
+COPY web/brand ./brand
 RUN npm run build
 
 FROM python:3.12-slim-bookworm AS runtime

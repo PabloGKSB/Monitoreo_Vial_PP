@@ -20,7 +20,7 @@ def test_retention_selects_only_expired_finished_archives(store, tmp_path):
             identifier = uuid4()
             connection.execute(jobs.insert().values(id=identifier, owner_id=owner,
                 status=status, created_at=now-timedelta(days=days), updated_at=now,
-                filename='test.zip', upload_bytes=4, sha256='0'*64))
+                    filename='test.zip', upload_bytes=4, sha256=(identifier.hex * 2)))
             directory = root/str(identifier)
             directory.mkdir()
             archive = directory/'input.zip'

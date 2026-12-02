@@ -1,7 +1,168 @@
 # Preparacion real de Railway
 
-Fecha local: 25 de octubre de 2026 (America/Santiago).
-Estado: infraestructura creada; aplicacion todavia sin desplegar.
+Actualizacion: **2 de diciembre de 2026** (America/Santiago).
+Estado: **API/web publicas con modelo predictivo experimental activo por defecto**.
+
+## Modelo predictivo publicado el 02/12
+
+Autorizacion expresa del titular: "Si, publicar el modelo activo", despues
+de revisar paquete aislado151 archivos/18 cambios. Despliegue
+`1ae5f99d-1224-4e62-a6c0-cbb4ec217410` SUCCESS; `/health` confirma
+`prediction_model.enabled=true`, version `mv-event-context-20261202-r1`.
+Guia y limites: [INTEGRACION_MODELO.md](INTEGRACION_MODELO.md).
+
+Fuente aislada sobre la publicada25/11: sin migracion0003/cola durable,
+sin cambiar base/auth/lector/politica/calidad/dependencias/config V0. Esos
+incrementos del30/11 siguen pendientes. SHA del ZIP aprobado:
+`a18e91627d9d702a72407e6823fa571949dfd2f9fbc72ae50b37082dd4ecae9e`.
+Sin commit/push, secretos o datos RAW enviados en la fuente. Se mantienen
+las14 variables, dominio, volumen5GB,1CPU/1GB y una replica. No hubo staged
+changes antes o despues. Despliegue previo68830780 disponible como retorno.
+
+API aislada163 tests aprobados/8 omitidos, web19/lint/build, APK41 JVM,
+assembleDebug/lintDebug aprobados. Equivalencia SVM867/RF960 vectores sin
+cambios de clases; tres ZIP nativos reales en local con11 candidatos
+clasificados (10 B/1 L), no confirmaciones de sus tipos. Ensayo de alineacion
+conserva limitacion de presencia:16/67 referencias asociadas y ninguna L.
+El80,6% de clasificacion de ventanas no equivale a80% del recorrido automatico.
+
+Lectura publica despues del despliegue: salud y pagina200, ocho assets200,
+bundle del mapa igual al build revisado, rutas privadas401 y token invalido
+rechazado. Pesos/fuente/.env/volumen no expuestos. No se subieron capturas,
+no se recalcularon originales ni se iniciaron sesiones de usuarios en estas
+comprobaciones. Google no cambio y su flujo interactivo no se repitio.
+
+El mapa compartido de web/APK carga las nuevas propuestas desde el servidor.
+APK nueva compilada en `.api_local/model-integration-20261202`; no instalada,
+ADB sin dispositivos. Cargas nuevas usan el modelo; anteriores necesitan
+actualizar candidatos con la accion existente del analista. El tipo propuesto,
+contexto y version son experimentales; inspeccion individual y umbral comun
+3,5 conservan semantica. Recibos privados production-verification.private.json,
+railway-production-state.private.json y deployment/manifest-final.json bajo
+ese directorio; review conserva la autorizacion y la fuente exacta.
+
+## Rediseno frontend del 25 de noviembre
+
+Publicado por solicitud expresa del titular. Version final
+`68830780-afb5-47ac-836a-cb6197f2d204` SUCCESS, origen publico conservado.
+Se mantienen servicio, volumen, limites, replica, variables y dominio.
+Fuente revisada de 144 archivos, sin hallazgos del escaneo y hashes verificados;
+runtime Python y requirements identicos a la version anterior, sin migraciones.
+
+Logos claro/oscuro e icono incorporados; login dividido, sidebar/menu movil,
+vistas de resumen/mapas/historial/calidad/detecciones/senales y dialogos de
+carga/parametros/exportacion. Filtros conectados a contratos existentes.
+Pruebas: build y lint aprobados, 193 Python/8 omitidas y 17 JavaScript;
+Edge con API descartable, Google PKCE de prueba, dos roles, carga, filtros,
+senal con teclado y exportaciones, en 360/768/1024/1440 px sin overflow global.
+Lectura posterior con ambas cuentas reales: acceso, mapas, historial,
+descargas propias con SHA-256 y logout aprobados, sin errores JavaScript.
+Los siete trabajos y sus metadatos permanecen; cero cargas nuevas en produccion.
+Google interactivo de esta presentacion pendiente de confirmacion del titular.
+Inventario, archivos, diferencias de la referencia y limites en
+[REDISENO_WEB.md](REDISENO_WEB.md). No se hizo commit ni push.
+
+## Activacion inicial del 25 de noviembre
+
+- Origen publico: <https://monitoreo-vial-production.up.railway.app>.
+  Despliegue `3ed7ea96-3965-4ad5-98b3-252328165a5b` SUCCESS, una replica,
+  region `us-east4-eqdc4a`, volumen `/data` de 5 GB y limites 1 CPU/1 GB.
+- Se copiaron los seis originales (114.049.382 bytes) al volumen privado.
+  SHA-256 coincide con la base y la copia externa. Se comprobo que tanto el
+  marcador como los seis archivos sobreviven a otro despliegue, con uid/gid
+  10001 y permisos 0640 en los ZIP. No se sobrescribieron originales existentes.
+- Trabajador local detenido antes del cambio. Arranque `python run_server.py`,
+  `VIAL_PERSISTENT_STORAGE_CONFIRMED=1`, un proceso API con uid 10001.
+  Preflight aprobado: rol limitado y TLS de ambos tramos con CA/verify-full.
+- Se corrigio HOME despues de bajar privilegios: el proceso heredaba `/root`
+  y libpq no podia consultar su ruta de certificados opcionales. Ahora usa el
+  directorio del usuario vial; no se relajo TLS. Doce pruebas de bootstrap y
+  despliegue aprobadas, incluida la regresion de privilegios/HOME.
+- `/health` 200 en modo `central_inspection`; `/` y cuatro assets 200.
+  HSTS y cabeceras privadas presentes, HTTP redirige con 301, rutas privadas
+  y token invalido devuelven 401. `.env` y el volumen no se sirven por HTTP.
+- Dos cuentas reales: roles analyst/user, historial, mapa compartido, filtro
+  de candidatos y renovacion aprobados. Ocho comprobaciones cruzadas aprobadas:
+  analista consulta resultados ajenos, originales solo del propietario.
+  Descarga propia por ambas cuentas con hash correcto; ZIP invalido rechazado
+  con 422 sin crear trabajos. Se cerraron las dos sesiones de comprobacion.
+- Llave SSH temporal revocada al terminar; listado del workspace sin llaves.
+  La clave administrativa de Supabase y la clave de recuperacion no se
+  enviaron al runtime. Se conservan las 14 variables autorizadas.
+- El titular confirma Site URL y redirect HTTPS de Supabase configurados,
+  conservando localhost y el callback nativo. El 25/11 confirma ademas que
+  Google y el mapa funcionan en la web publica, y el ingreso con Google tambien
+  funciona en la APK. Es aceptacion manual reportada por el titular, separada
+  de las pruebas automatizadas de cuentas.
+  Comprobacion posterior: captura estatica nueva subida por el titular desde
+  la APK corregida; un trabajo COMPLETED de 916.695 bytes, calidad OK,
+  56 posiciones GPS y conteos de sensores iguales a la copia local.
+  Ahora hay siete trabajos; el nuevo esta incluido en el mapa compartido.
+- Telefono reconectado y APK actualizada conservando datos; correccion de
+  preparacion temporal documentada en [ROLES_MAPA_APK.md](ROLES_MAPA_APK.md).
+  Origen HTTPS Railway, API local detenida y ningun adb reverse en 8001.
+  El cable estaba conectado para revision: no se observo desenchufe fisico.
+  El mapa visible en APK muestra siete recorridos. La captura estatica aporta
+  seis candidatos experimentales: no son evidencia de baches reales.
+  Comparacion por API de resultado/conteos, sin duplicar la carga ni descargar
+  su original con una cuenta ajena. No se modificaron permisos de propietario.
+- Fuente seleccionada de 136 archivos, escaneo por patrones sin hallazgos y
+  extraccion verificada por hash. Despliegue privado por CLI; sin commit/push.
+
+Para la APK instalada: Cuenta > Conexion > Direccion del servidor, guardar
+`https://monitoreo-vial-production.up.railway.app`, y entrar nuevamente con
+Google. El cambio de origen cierra la sesion local. No requiere recompilar;
+el ensayo estatico ya usa el origen publico sin `adb reverse` ni API local.
+Quedan el ensayo vial y la correccion de continuidad con pantalla bloqueada.
+
+El respaldo externo cifrado del 22/11 sigue verificado; no hay calendario
+automatico ni ensayo de restauracion completa Auth. Antes de borrar originales
+o migrar, crear y comprobar una copia nueva del mismo punto base/volumen.
+Esa copia externa contiene seis trabajos y precede a la nueva prueba estatica.
+El despliegue no corrige los cortes de captura con pantalla bloqueada ni
+implementa idempotencia/cola durable. El backlog conserva 10/18 tareas verificadas.
+
+Recibos privados: `public-railway-check.json`, `accounts-railway-readonly.json`,
+`volume-import/verify-production.private.json` y `ssh/registration.json`,
+todos bajo `.api_local/deploy`, excluidos de Git.
+
+## Avance del 22 de noviembre
+
+Registro historico del arranque en mantenimiento, sustituido por la activacion anterior.
+
+- Fuente revisada de 136 archivos, sin hallazgos del escaneo por patrones;
+  extraccion verificada por SHA-256 y construccion Linux/Docker aprobada en Railway.
+- Despliegue de mantenimiento `5ecc29e3-9df7-4f8b-bf98-3c9773724ba9`,
+  region `us-east4-eqdc4a`, una replica. `/health` HTTPS devuelve 200 en
+  modo `storage_maintenance`; `/` y `/v1/me` devuelven 503. No hay trabajador API.
+- Modulo temporal `src/storage_bootstrap.py`: prepara el volumen con el usuario
+  previsto y conserva un marcador de persistencia. No sirve archivos ni consulta
+  la base; la entrada habitual `run_server.py` mantiene sus controles.
+- Once pruebas locales de bootstrap/despliegue aprobadas. No se declara una
+  aceptacion de produccion por el healthcheck de mantenimiento.
+- Respaldo real PostgreSQL/Auth, roles sin contrasenas y snapshot de aplicacion
+  con seis originales (114.049.382 bytes). Dos cuentas Auth presentes.
+- Copia externa privada en Google Drive, cifrada con age v1.3.2, dividida en
+  tres partes por el limite de 100 MiB del conector. Se descargaron las tres,
+  se reunieron y descifraron; SHA-256 de partes, cifrado y ZIP recuperado coinciden.
+  Carpeta y archivos con permiso solo de propietario. El titular confirma guardar
+  la clave fuera del PC; no se subio esa clave ni la contrasena de la base.
+- No se ha probado restaurar el servicio completo Supabase Auth a partir de esta
+  copia ni se han certificado RPO/RTO. Configuracion externa OAuth y passwords
+  de roles se recuperan por separado; las instrucciones privadas lo explicitan.
+- API local reiniciada tras el respaldo, `/health` 200. Se mantiene el flag de
+  confirmacion de almacenamiento en 0 hasta verificar originales y persistencia.
+- Pendiente: acceso temporal autorizado para trasladar originales al volumen,
+  comprobar hashes/permisos y persistencia, detener el trabajador local y activar
+  la API normal. Despues validar HTTPS/Google/permisos y cambiar la APK al origen publico.
+
+Los archivos de respaldo, recibos, llaves y manifiestos detallados permanecen
+en `.api_local`, fuera de Git y del contexto Docker. No se hizo commit ni push.
+
+## Registro historico del 25 de octubre
+
+El registro siguiente conserva el estado y los pendientes de esa fecha;
+el avance del 22/11 que aparece arriba lo actualiza.
 
 ## Recursos comprobados
 

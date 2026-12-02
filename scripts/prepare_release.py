@@ -10,6 +10,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATES = {'.env.example', 'deploy/.env.production.example'}
+BRAND_ASSETS = {'web/brand/logo-dark.png', 'web/brand/logo-light.png', 'web/brand/icon.png'}
 PATTERNS = {
     'private-key': r'-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----',
     'secret-api-key': r'sb_secret_[A-Za-z0-9_-]{20,}',
@@ -41,7 +42,12 @@ def main():
                 or ('.env' in relative.name and name not in TEMPLATES)):
             raise SystemExit('Artefacto privado o generado no permitido: ' + name)
         content = path.read_bytes()
-        text = content.decode('utf-8-sig')
+        if name in BRAND_ASSETS:
+            if not content.startswith(b'\x89PNG\r\n\x1a\n') or len(content) > 256 * 1024:
+                raise SystemExit('Logo PNG invalido o demasiado grande: ' + name)
+            text = content.decode('latin1')
+        else:
+            text = content.decode('utf-8-sig')
         for line_number, line in enumerate(text.splitlines(), 1):
             for kind, pattern in PATTERNS.items():
                 if re.search(pattern, line):

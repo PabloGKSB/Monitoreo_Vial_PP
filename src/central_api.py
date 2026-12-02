@@ -10,7 +10,7 @@ import math
 import os
 import shutil
 from pathlib import Path
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Event, Lock, Thread
 from typing import Annotated
 from uuid import UUID, uuid4
 
@@ -21,7 +21,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .api import InspectionResult, JobView, inspect_archive, render_map, validate_container
 from .auth import Identity, SupabaseVerifier
-from .database import CentralStore, UploadQuotaExceeded, database_engine
+from .database import CentralStore, UploadQuotaExceeded, PendingCapacityExceeded, database_engine
 from .loader import TripLoadError
 from .upload_guard import UploadGuard
 from .web_client import mount_client
@@ -29,6 +29,7 @@ from .deployment import public_origin
 from .v0_web import AnalysisParameters, V0Workspace
 from .shared_detection import analyze_shared_detection, unavailable_detection
 from .shared_map import FEATURE_KINDS
+from .experimental_classifier import load_model
 
 LOGGER = logging.getLogger(__name__)
 bearer = HTTPBearer(auto_error=False)
@@ -42,11 +43,27 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
     root = storage_dir.resolve()
     slots = BoundedSemaphore(max_pending)
     workspace = V0Workspace()
+    dispatch_lock = Lock()
+    leased_jobs = set()
+    wake, stopping = Event(), Event()
 
-    def process(job_id: UUID, owner_id: UUID, filename: str):
+    def release_job(job_id):
+        with dispatch_lock:
+            if job_id in leased_jobs:
+                leased_jobs.remove(job_id)
+                slots.release()
+        wake.set()
+
+    def process(job_id: UUID, owner_id: UUID, filename: str, expected_hash: str, expected_size: int):
         try:
-            store.mark_processing(job_id, owner_id)
-            result = inspect_archive(root / str(job_id) / "input.zip", filename)
+            path = root / str(job_id) / 'input.zip'
+            digest = sha256()
+            with path.open('rb') as source:
+                for block in iter(lambda: source.read(1024*1024), b''):
+                    digest.update(block)
+            if path.stat().st_size != expected_size or digest.hexdigest() != expected_hash:
+                raise TripLoadError('Accepted archive integrity mismatch')
+            result = inspect_archive(path, filename)
             payload = result.model_dump(mode="json")
             try:
                 payload['shared_detection'] = analyze_shared_detection(root / str(job_id) / 'input.zip')
@@ -64,22 +81,54 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
             except Exception:
                 LOGGER.exception("Could not persist failed status for job %s", job_id)
         finally:
-            slots.release()
+            release_job(job_id)
+
+    def dispatch(application):
+        while not stopping.is_set():
+            try:
+                with dispatch_lock:
+                    for row in store.queued_jobs(max_pending):
+                        job_id = row['id']
+                        if job_id not in leased_jobs:
+                            if not slots.acquire(blocking=False):
+                                break
+                            leased_jobs.add(job_id)
+                        if store.mark_processing(job_id, row['owner_id']):
+                            try:
+                                application.state.worker.submit(process, job_id, row['owner_id'], row['filename'], row['sha256'], row['upload_bytes'])
+                            except Exception:
+                                leased_jobs.remove(job_id); slots.release()
+                                store.requeue_job(job_id, row['owner_id'])
+                                raise
+                        else:
+                            leased_jobs.remove(job_id); slots.release()
+            except Exception:
+                LOGGER.exception('Durable inspection dispatcher unavailable; queued jobs preserved')
+            wake.wait(.2); wake.clear()
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         store.check_schema()
-        store.interrupt_pending()
+        store.requeue_interrupted()
         root.mkdir(parents=True, exist_ok=True)
         application.state.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="central-inspection")
+        stopping.clear()
+        dispatcher = Thread(target=dispatch, args=(application,), name='durable-dispatch', daemon=True)
+        dispatcher.start()
         try:
             yield
         finally:
+            stopping.set(); wake.set(); dispatcher.join()
             application.state.worker.shutdown(wait=True)
+            # A stopped instance must not retain reservations when TestClient restarts it.
+            for job_id in list(leased_jobs):
+                release_job(job_id)
 
     application = FastAPI(title="Monitoreo Vial - API central", version="0.2.0", lifespan=lifespan,
                           description="Supabase JWT requerido. Inspeccion, no detector nativo validado. Un proceso/trabajador.")
-    application.add_middleware(UploadGuard, max_body_bytes=max_upload + 2*1024*1024, max_parallel=max_pending)
+    # Receiving a retry must remain possible even with one processing slot.
+    ingress_parallel = max(2, max_pending)
+    application.add_middleware(UploadGuard, max_body_bytes=max_upload + 2*1024*1024, max_parallel=ingress_parallel)
     client_csp = mount_client(application, verifier, publishable_key, max_upload)
     origin = public_origin(origin) if origin else None
 
@@ -134,8 +183,14 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
             store.check_schema()
         except Exception as exc:
             raise HTTPException(503, "Persistencia no disponible") from exc
+        enabled = os.environ.get('VIAL_EXPERIMENTAL_CLASSIFIER', '1') != '0'
+        try:
+            prediction_model = load_model()['version'] if enabled else None
+        except Exception as exc:
+            raise HTTPException(503, 'Modelo predictivo no disponible') from exc
         return {"status": "ok", "mode": "central_inspection", "authentication": "supabase_jwt",
-                "max_upload_bytes": max_upload, "max_pending_jobs": max_pending}
+                "max_upload_bytes": max_upload, "max_pending_jobs": max_pending,
+                "prediction_model": {"enabled": enabled, "version": prediction_model}}
 
     @application.get("/v1/me")
     def me(user: User):
@@ -164,21 +219,19 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
                 offset: Annotated[int, Query(ge=0)] = 0):
         return store.analyst_jobs(user.user_id, limit, offset) if user.can_analyze else store.list_jobs(user.user_id, limit, offset)
 
-    @application.post("/v1/jobs", response_model=JobView, status_code=202)
+    @application.post("/v1/jobs", response_model=JobView, status_code=202,
+                      responses={200: {'model': JobView, 'description': 'Repeticion de una carga propia ya aceptada'}})
     async def upload(file: UploadFile, response: Response, user: User):
         filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1][:200]
         if not filename.lower().endswith(".zip"):
             await file.close()
             raise HTTPException(415, "Se requiere un archivo .zip")
-        if shutil.disk_usage(root).free < max_upload*max_pending + min_free_storage:
+        if shutil.disk_usage(root).free < max_upload*ingress_parallel + min_free_storage:
             await file.close()
             raise HTTPException(507, "Almacenamiento temporalmente insuficiente")
-        if not slots.acquire(blocking=False):
-            await file.close()
-            raise HTTPException(429, "Capacidad de trabajos alcanzada", headers={"Retry-After": "5"})
         job_id = uuid4()
         directory = root / str(job_id)
-        submitted, registered = False, False
+        acquired, registered = False, False
         try:
             directory.mkdir()
             size, digest = 0, sha256()
@@ -189,31 +242,51 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
                         raise HTTPException(413, "ZIP supera el limite de carga")
                     output.write(chunk)
                     digest.update(chunk)
+                output.flush(); os.fsync(output.fileno())
             validate_container(directory / "input.zip", max_unpacked, max_entries)
             now = datetime.now(timezone.utc).isoformat()
             record = {"job_id": str(job_id), "status": "QUEUED", "created_at": now, "updated_at": now,
                       "filename": filename, "upload_bytes": size, "sha256": digest.hexdigest(), "error": None}
-            try:
-                store.create_job(user, record, max_jobs_24h=max_jobs_24h, max_bytes_24h=max_bytes_24h)
-            except UploadQuotaExceeded as exc:
-                raise HTTPException(429, str(exc), headers={"Retry-After": "3600"}) from exc
-            registered = True
-            application.state.worker.submit(process, job_id, user.user_id, filename)
-            submitted = True
-            response.headers["Location"] = f"/v1/jobs/{job_id}"
+            with dispatch_lock:
+                existing = store.find_replay(user, record['sha256'])
+                if existing is None:
+                    if not slots.acquire(blocking=False):
+                        raise HTTPException(429, 'Capacidad de trabajos alcanzada', headers={'Retry-After':'5'})
+                    acquired = True
+                    try:
+                        existing, replay = store.create_job(user, record, max_jobs_24h=max_jobs_24h,
+                            max_bytes_24h=max_bytes_24h, max_pending=max_pending)
+                    except UploadQuotaExceeded as exc:
+                        raise HTTPException(429, str(exc), headers={'Retry-After':'3600'}) from exc
+                    except PendingCapacityExceeded as exc:
+                        raise HTTPException(429, str(exc), headers={'Retry-After':'5'}) from exc
+                    if not replay:
+                        leased_jobs.add(job_id)
+                        registered = True
+                if not registered:
+                    # Re-uploading a retained result can restore its expired original,
+                    # but never replaces a file that is already present.
+                    original = root / existing['job_id'] / 'input.zip'
+                    original.parent.mkdir(exist_ok=True)
+                    if not original.exists():
+                        os.replace(directory / 'input.zip', original)
+                    response.status_code = 200
+                    response.headers['Idempotent-Replay'] = 'true'
+                    record = existing
+            wake.set()
+            response.headers["Location"] = f"/v1/jobs/{record['job_id']}"
             return record
         finally:
             await file.close()
-            if not submitted:
+            if not registered:
                 try:
-                    if registered:
-                        store.fail(job_id, user.user_id, {"code": "UPLOAD_INTERRUPTED", "message": "Reintentar carga"})
                     if directory.exists():
                         for path in directory.iterdir():
                             path.unlink()
                         directory.rmdir()
                 finally:
-                    slots.release()
+                    if acquired:
+                        slots.release()
 
     @application.get("/v1/jobs/{job_id}", response_model=JobView)
     def status(job_id: UUID, user: User):
@@ -226,6 +299,16 @@ def create_central_app(store: CentralStore, verifier: SupabaseVerifier, storage_
     @application.get("/v1/jobs/{job_id}/map", response_class=HTMLResponse)
     def trip_map(job_id: UUID, user: User):
         return render_map(owned_result(job_id, user))
+
+    @application.get('/v1/jobs/{job_id}/predictions')
+    def predictions(job_id: UUID, user: User):
+        payload = owned_result(job_id, user)
+        detection = payload.get('shared_detection') or {}
+        return {'scientific_status': 'EXPERIMENTAL',
+                'classification': detection.get('classification') or {'status': 'PENDING_REANALYSIS'},
+                'events': [{'event_id': event.get('event_id'), 'seconds_elapsed': event.get('seconds_elapsed'),
+                            'classification': event.get('classification')}
+                           for event in detection.get('events', [])]}
 
     @application.get("/v1/jobs/{job_id}/archive")
     def archive(job_id: UUID, user: User):

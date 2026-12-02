@@ -1,8 +1,29 @@
 # Usuarios, analistas y mapa compartido
 
-Preparacion local del 23 de octubre de 2026. No publicada en Railway.
+Actualizacion del 25/11/2026: API y web publicadas en Railway; Google en web/APK
+y mapa web confirmados por el titular. Origen y comprobaciones en
+[DESPLIEGUE_RAILWAY.md](DESPLIEGUE_RAILWAY.md).
 El titular autorizo compartir tambien las trayectorias completas y permitir
 al analista consultar las cargas de los demas usuarios.
+
+Correccion Android del 25/11: la subida creaba un archivo temporal vacio antes
+de llamar al exportador, que exige una ruta nueva para no sobrescribir datos.
+Fallaba localmente con "No se pudo preparar la carga", antes del POST.
+`ImuArchive.createTemporary` ahora elige una ruta UUID nueva en cache y deja
+que el exportador cree el archivo. Se limpia el aviso previo al intentar de
+nuevo y se conserva la limpieza temporal al terminar. No hay reintento de POST.
+32 pruebas JVM aprobadas (dos regresiones nuevas), APK compilada e instalada
+como actualizacion; 54 entradas de documentos, anotaciones de la captura y
+origen Railway conservados. ZIP de prueba verificado por CRC y copia privada
+previa a actualizar. El titular volvio a entrar con Google y subio la captura
+estatica: verificada en Railway con estado COMPLETED, 916.695 bytes, calidad
+OK, 56 posiciones GPS y conteos de sensores iguales a la copia local.
+Incluida en el mapa (un tramo y seis candidatos experimentales); APK visible
+con siete recorridos. La cuenta analista de verificacion pertenece a otro
+propietario: no se descargo el original ni se cambiaron permisos. Ninguna
+carga repetida por el comprobador. Origen HTTPS Railway, API local detenida y
+sin adb reverse; cable conectado para revision, desenchufe fisico no observado.
+La prueba estatica acredita el flujo; sus seis candidatos no validan baches.
 
 ## Permisos
 
@@ -100,9 +121,9 @@ El historial de captura local pertenece al dispositivo; el propietario central
 se asigna al subir con la sesion activa. No se implemento una cola offline de
 sincronizacion ni mapas descargados para uso sin red.
 
-## Prueba local en telefono
+## Prueba local historica en telefono (23/10)
 
-La API sigue escuchando solo en la PC, `http://127.0.0.1:8001`.
+En esta prueba historica la API escuchaba solo en la PC, `http://127.0.0.1:8001`.
 Para usarla desde un telefono conectado por USB con depuracion habilitada:
 
 ```powershell
@@ -119,5 +140,6 @@ Validacion: pruebas Python de permisos/aislamiento/paginacion/localizacion,
 cliente web, ensayo Edge con JWT sinteticos y API/SQLite reales, compilacion
 Android y pruebas unitarias, incluidas PKCE RFC7636 y restricciones de origen.
 La aceptacion de Google y renderizado del mapa en un telefono real se completo.
-La aceptacion de una captura propia nueva y su carga sigue pendiente.
-La compilacion local no acredita un despliegue Railway.
+La aceptacion estatica de una captura nueva y su carga se completo el 25/11
+contra Railway, despues de la correccion descrita al inicio. Ensayo vial pendiente.
+Las pruebas locales de este registro historico no acreditaban aquel despliegue.

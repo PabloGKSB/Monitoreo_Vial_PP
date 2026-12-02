@@ -3,6 +3,8 @@ import {V0View} from './v0-view.js';
 import {SharedMapView, drawSharedMap} from './shared-map-view.js';
 import {SessionApi, loginErrorMessage} from './session.js';
 import {finishGoogle, startGoogle} from './google-auth.js';
+import {WorkspaceView} from './workspace.js';
+import {filterJobs} from './view-filters.js';
 
 const $ = id => document.getElementById(id);
 const statusNames = {QUEUED: 'En espera', PROCESSING: 'Inspeccionando', COMPLETED: 'Disponible', FAILED: 'No completado'};
@@ -15,19 +17,29 @@ const policyMessages = {
 let sdk, api, config, offset = 0, selected = null, timer = null, v0 = null;
 let acceptSession = false;
 let canAnalyze = false, shared = null, basicMap = null;
+let historyRows = [], historyRevision = 0;
+const workspace = new WorkspaceView(view => {
+  v0?.tab(['map', 'quality', 'events', 'signal'].includes(view) ? view : 'summary', false);
+  requestAnimationFrame(() => { basicMap?.invalidateSize(); shared?.map?.invalidateSize(); v0?.map?.invalidateSize(); });
+});
 
 function message(text = '', error = false) {
   $('message').textContent = text;
   $('message').className = error ? 'error' : '';
+  document.querySelectorAll('[data-dialog-status]').forEach(node => {
+    node.textContent = text; node.hidden = !text; node.className = error ? 'dialog-feedback error' : 'dialog-feedback';
+  });
 }
 
 function clearPrivateView() {
+  workspace.clear(); historyRows = []; historyRevision++;
   clearTimeout(timer);
   selected = null;
   offset = 0;
   $('workspace').hidden = true;
   $('auth-panel').hidden = false;
   $('identity').textContent = '';
+  $('identity').removeAttribute('title');
   $('jobs').replaceChildren();
   $('result-panel').hidden = true;
   $('result-title').textContent = '';
@@ -35,6 +47,7 @@ function clearPrivateView() {
   $('metrics').replaceChildren();
   $('warnings').replaceChildren();
   $('archive').value = '';
+  $('upload-file-name').textContent = '';
   v0?.clear();
   shared?.clear(); basicMap?.remove(); basicMap = null;
   canAnalyze = false;
@@ -53,9 +66,10 @@ function report(error) {
 
 async function busy(button, action) {
   button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
   message();
   try { await action(); } catch (error) { report(error); }
-  finally { button.disabled = false; }
+  finally { button.disabled = false; button.removeAttribute('aria-busy'); }
 }
 
 async function showSession(session) {
@@ -72,8 +86,10 @@ async function showSession(session) {
   $('history-title').textContent = canAnalyze ? 'Cargas para analizar' : 'Mis recorridos';
   $('analysis-parameters').hidden = !canAnalyze;
   $('identity').textContent = session.user.email ?? 'Cuenta autenticada';
+  $('identity').title = session.user.email ?? 'Cuenta autenticada';
   $('auth-panel').hidden = true;
   $('workspace').hidden = false;
+  workspace.setSession(canAnalyze);
   await history();
   await shared.load();
 }
@@ -98,27 +114,37 @@ async function authenticate(signup) {
 }
 
 async function history() {
+  const revision = ++historyRevision;
   const owner = api.userId;
   const rows = await (await api.request(`/v1/jobs?limit=20&offset=${offset}`)).json();
-  if (api.userId !== owner) return;
+  if (api.userId !== owner || revision !== historyRevision) return;
+  historyRows = rows;
+  renderHistory();
+  $('previous').disabled = offset === 0;
+  $('next').disabled = rows.length < 20;
+  $('page').textContent = `Página ${offset / 20 + 1}`;
+}
+
+function renderHistory() {
+  const rows = filterJobs(historyRows, $('history-search').value, $('history-status').value);
   $('jobs').replaceChildren();
   $('empty-history').hidden = rows.length > 0;
-  $('empty-history').textContent = offset ? 'No hay más recorridos en esta página.' : 'Todavía no tienes recorridos cargados.';
+  $('empty-history').textContent = historyRows.length ? 'Sin coincidencias en esta página. Prueba otros filtros.' : offset ? 'No hay más recorridos en esta página.' : 'Todavía no tienes recorridos cargados.';
   for (const row of rows) {
     const item = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
-    button.append(document.createTextNode(row.filename));
+    button.setAttribute('aria-pressed', String(row.job_id === selected));
+    const name = document.createElement('span'); name.className = 'job-name'; name.textContent = row.filename;
+    button.append(name);
     const detail = document.createElement('small');
-    detail.textContent = `${new Date(row.created_at).toLocaleString('es-CL')} · ${statusNames[row.status]}`;
+    detail.textContent = `${new Date(row.created_at).toLocaleString('es-CL')} · ${(row.upload_bytes / 1024 / 1024).toFixed(2)} MB`;
     button.append(detail);
+    const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = statusNames[row.status]; button.append(badge);
     button.addEventListener('click', () => selectJob(row.job_id).catch(report));
     item.append(button);
     $('jobs').append(item);
   }
-  $('previous').disabled = offset === 0;
-  $('next').disabled = rows.length < 20;
-  $('page').textContent = `Página ${offset / 20 + 1}`;
 }
 
 function metric(label, value) {
@@ -132,7 +158,7 @@ function metric(label, value) {
   return element;
 }
 
-async function selectJob(id) {
+async function selectJob(id, navigate = true) {
   clearTimeout(timer);
   selected = id;
   const owner = api.userId;
@@ -145,6 +171,7 @@ async function selectJob(id) {
   const record = await (await api.request(`/v1/jobs/${id}`)).json();
   if (selected !== id || api.userId !== owner) return;
   $('result-panel').hidden = false;
+  if (navigate) workspace.select(); else workspace.render();
   $('result-title').textContent = record.filename;
   $('download').hidden = record.archive_download_allowed === false;
   $('job-status').textContent = statusNames[record.status];
@@ -153,7 +180,7 @@ async function selectJob(id) {
     return;
   }
   if (record.status !== 'COMPLETED') {
-    timer = setTimeout(() => selectJob(id).catch(report), 2000);
+    timer = setTimeout(() => selectJob(id, false).catch(report), 2000);
     return;
   }
   const result = await (await api.request(`/v1/jobs/${id}/result`)).json();
@@ -169,10 +196,10 @@ async function selectJob(id) {
     item.textContent = warning;
     $('warnings').append(item);
   }
+  $('normal-map').hidden = false;
+  basicMap = drawSharedMap('normal-map', result.trajectory, {privateView: true});
   if (canAnalyze) await v0.open(id);
   else {
-    $('normal-map').hidden = false;
-    basicMap = drawSharedMap('normal-map', result.trajectory);
     $('analysis-note').textContent = 'Vista de recorrido. Las herramientas V0 están disponibles para la cuenta analista.';
   }
   await history();
@@ -189,6 +216,8 @@ async function upload() {
   const record = await (await api.request('/v1/jobs', {method: 'POST', body})).json();
   if (api.userId !== owner) return;
   $('archive').value = '';
+  $('upload-file-name').textContent = '';
+  $('upload-dialog').close();
   offset = 0;
   await history();
   await selectJob(record.job_id);
@@ -249,6 +278,8 @@ try {
   }));
   $('upload-form').addEventListener('submit', event => {event.preventDefault(); busy($('upload'), upload);});
   $('reload').addEventListener('click', () => busy($('reload'), history));
+  $('history-search').addEventListener('input', renderHistory);
+  $('history-status').addEventListener('change', renderHistory);
   $('previous').addEventListener('click', () => {offset = Math.max(0, offset - 20); history().catch(report);});
   $('next').addEventListener('click', () => {offset += 20; history().catch(report);});
   $('download').addEventListener('click', () => busy($('download'), download));

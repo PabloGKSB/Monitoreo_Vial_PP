@@ -20,6 +20,7 @@ respaldos, resultados generados y entregas Word/PDF permanecen fuera de Git.
 | Estado real del alojamiento | [Preparacion de Railway](../deploy/DESPLIEGUE_RAILWAY.md) |
 | Instalar y operar el servicio | [Despliegue](../deploy/README.md), [respaldos](../deploy/OPERACION.md) y [recuperacion](../deploy/RECUPERACION.md) |
 | Ensayo real de anotacion/deshacer/exportacion | [Resultado del 30/10](etapa3/RESULTADO_ANOTACION_2026_10_30.md) |
+| Continuidad con pantalla encendida y bloqueada | [Ensayo del 22/11](etapa3/ENSAYO_CONTINUIDAD_2026_11_22.md) |
 
 ## Referencias necesarias
 

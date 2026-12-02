@@ -1,6 +1,27 @@
 # Preparacion de despliegue de Monitoreo Vial
 
-Actualizado: 2026-10-25. Estado: **infraestructura Railway creada; aplicacion sin desplegar**.
+Actualizado: 2026-12-02. Estado: **API y web operativas en Railway con modelo predictivo experimental activo por defecto**.
+Origen: <https://monitoreo-vial-production.up.railway.app>.
+Publicado el 02/12 con autorizacion expresa: [modelo predictivo integrado](INTEGRACION_MODELO.md),
+activo por defecto en API/web y consumido por el mapa de la APK.
+El paquete aislado del modelo conserva la base publicada sin migracion0003.
+APK nueva compilada y lista para instalar; no habia telefono conectado.
+Las cargas nuevas clasifican automaticamente; las antiguas requieren actualizar
+candidatos desde la cuenta analista. La clasificacion de ventanas y la
+cobertura automatica V0 tienen metricas distintas, documentadas en esa guia.
+Preparado localmente el 30/11, sin desplegar: [exportacion y ficha](CONTRATO_EXPORTACION_MINIMO.md)
+y [reintentos/cola persistente](CARGAS_REINTENTOS_COLA.md). Requiere revision
+de la migracion 0003 y respaldo actualizado antes de activar el servidor nuevo.
+Rediseno visual publicado el 25/11 con logos y navegacion adaptada; inventario
+y validacion en [REDISENO_WEB.md](REDISENO_WEB.md). Backend y permisos conservados.
+HTTPS, dos cuentas, permisos, descargas y persistencia de seis originales
+comprobados. El titular confirma el 25/11 Google y mapa en la web publica,
+y tambien el ingreso con Google en la APK.
+Captura estatica nueva subida desde APK y procesada en Railway el 25/11:
+COMPLETED, calidad OK, 56 posiciones GPS y presencia en el mapa comprobadas.
+API local detenida y sin adb reverse; USB conectado solo para revision.
+Faltan ensayo vial y captura con pantalla bloqueada. La llave SSH temporal
+fue revocada.
 El estado actual, recursos, controles de gasto y bloqueos estan en
 [DESPLIEGUE_RAILWAY.md](DESPLIEGUE_RAILWAY.md). El corte de preparacion del
 18 de octubre que sigue debajo conserva su contexto historico; no acredita
@@ -145,8 +166,11 @@ concurrencia en el alojamiento. No se certifica capacidad productiva.
 
 - `/health` HTTPS devuelve 200 y una peticion privada sin token devuelve 401.
 - Login, renovacion y cierre reales desde el dominio publico.
-- `scripts/validate_accounts.py --api https://DOMINIO --zip ARCHIVO.zip`
-  aprueba ambas cuentas, ocho accesos cruzados y hashes de descarga.
+- Comprobar ambas cuentas, ocho accesos cruzados y hashes de descarga con el
+  contrato de roles vigente: analista consulta resultados ajenos; originales
+  solo del propietario. `scripts/validate_accounts.py` conserva el contrato
+  anterior de aislamiento y crea cargas; no usarlo sin adaptar sus expectativas.
+  La lectura del 25/11 uso las cuentas existentes sin crear trabajos.
 - Reiniciar el servicio conserva historial/resultados y originales del volumen.
 - Confirmar rol backend, TLS de ambos tramos, espacio, backup externo y prueba
   de restauracion. Solo despues conectar la subida Android al mismo contrato.

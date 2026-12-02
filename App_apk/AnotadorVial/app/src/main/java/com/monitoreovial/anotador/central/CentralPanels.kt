@@ -138,7 +138,7 @@ import java.io.ByteArrayInputStream
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(if (compact) "Mapa comunitario" else "Estado de las rutas", style = MaterialTheme.typography.titleMedium)
-                if (compact) Text("Posibles baches · por revisar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (compact) Text("Eventos experimentales · por revisar", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (compact) TextButton(onClick = onOpenMap) { Text("Ampliar", style = MaterialTheme.typography.labelMedium) }
             else {
@@ -149,6 +149,7 @@ import java.io.ByteArrayInputStream
                 }
             }
         }
+        if (!compact && CentralSession.userId != null) MapFilterPanel()
         if (CentralSession.userId == null) {
             VialEmpty("Explora tu comunidad", "Inicia sesión para ver las rutas compartidas.", MapSymbol)
             OutlinedButton(onClick = onOpenAccount, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) { Text("Conectar cuenta") }
@@ -165,15 +166,26 @@ import java.io.ByteArrayInputStream
             val features = objects(data.getJSONArray("features"))
             val candidates = features.count { it.optJSONObject("properties")?.optString("kind") == "candidate" }
             val manual = features.count { it.optJSONObject("properties")?.optString("kind") == "report" }
+            if (!compact && features.isEmpty()) Text("Sin elementos para estos filtros.", style = MaterialTheme.typography.bodySmall)
             if (!compact) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    VialMetric(candidates.toString(), "Posibles baches", Modifier.weight(1f))
+                    VialMetric(candidates.toString(), "Candidatos", Modifier.weight(1f))
                     VialMetric(manual.toString(), "Marcas manuales", Modifier.weight(1f))
                     VialMetric(data.optInt("trips_in_page").toString(), "Recorridos", Modifier.weight(1f))
                 }
                 VialPill("Experimental", color = VialAmber)
-            } else Text("$candidates posibles baches · $manual marcas", style = MaterialTheme.typography.labelMedium,
+            } else Text("$candidates candidatos · $manual marcas", style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val classified = features.mapNotNull { it.optJSONObject("properties") }
+                .filter { it.optString("kind") == "candidate" }
+                .mapNotNull { it.optJSONObject("classification") }
+                .filter { it.optString("status") == "CLASSIFIED" }
+            if (!compact && classified.isNotEmpty()) {
+                val baches = classified.count { it.optString("proposed_event_type") == "BACHE" }
+                val lomos = classified.count { it.optString("proposed_event_type") == "LOMO_DE_TORO" }
+                Text("$baches baches propuestos · $lomos lomos propuestos · ${candidates - baches - lomos} sin tipo",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             val mapOrigin = CentralSession.origin
             val json = data.toString().replace("<", "\\u003c").replace("&", "\\u0026")
             // Fixed positioning also works when Android reports a zero percentage-height viewport.
@@ -250,8 +262,9 @@ import java.io.ByteArrayInputStream
     if (showInfo) ModalBottomSheet(onDismissRequest = { showInfo = false }) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text("Cómo leer el mapa", style = MaterialTheme.typography.titleLarge)
-            Text("Rojo: posibles baches automáticos. Naranja: marcas manuales. Azul: recorridos compartidos.", style = MaterialTheme.typography.bodyMedium)
+            Text("Rojo: posible bache. Violeta: posible lomo de toro. Gris: anomalía V0 sin tipo. Naranja: marca manual. Azul: recorrido.", style = MaterialTheme.typography.bodyMedium)
             Text("Las detecciones son experimentales y requieren revisión. No confirman un bache ni su gravedad.", style = MaterialTheme.typography.bodyMedium)
+            Text("El tipo es una propuesta del modelo. El contexto describe la señal; no confirma el estado del pavimento.", style = MaterialTheme.typography.bodyMedium)
             TextButton(onClick = { showInfo = false }) { Text("Entendido") }
             data?.optJSONObject("detection_summary")?.let { summary ->
                 Text("${summary.optInt("evaluated_trips")} recorridos evaluados", style = MaterialTheme.typography.bodySmall)
@@ -275,6 +288,7 @@ import java.io.ByteArrayInputStream
     var threshold by remember { mutableFloatStateOf(3.5f) }
     var segment by remember { mutableStateOf("20") }
     var result by remember(CentralSession.userId) { mutableStateOf<JSONObject?>(null) }
+    var predictions by remember(CentralSession.userId) { mutableStateOf<JSONObject?>(null) }
     var signal by remember(CentralSession.userId) { mutableStateOf<JSONObject?>(null) }
     var applied by remember { mutableStateOf(JSONObject()) }
     fun refresh() { scope.launch { CentralSession.operation {
@@ -316,15 +330,36 @@ import java.io.ByteArrayInputStream
                         require(length in 10..100 && length % 5 == 0) { "La longitud debe estar entre 10 y 100 m, en pasos de 5 m" }
                         val parameters = JSONObject().put("threshold", kotlin.math.round(threshold * 10) / 10.0).put("segment_meters", length)
                         val data = CentralSession.request("/v1/jobs/$id/analysis", "POST", parameters)
-                        if (owner == CentralSession.userId && selected?.optString("job_id") == id) { result = data; signal = null; applied = parameters }
+                        val modelResult = runCatching { CentralSession.request("/v1/jobs/$id/predictions") }.getOrNull()
+                        if (owner == CentralSession.userId && selected?.optString("job_id") == id) { result = data; signal = null; applied = parameters; predictions = modelResult }
                     } } }) { Text("Analizar recorrido") }
                 OutlinedButton(enabled = !CentralSession.busy && job.getString("status") == "COMPLETED", modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp), onClick = { scope.launch { CentralSession.operation {
-                        CentralSession.request("/v1/jobs/${job.getString("job_id")}/shared-detections", "POST")
+                        val id = job.getString("job_id")
+                        val owner = CentralSession.userId
+                        val updated = CentralSession.request("/v1/jobs/$id/shared-detections", "POST")
+                        if (owner == CentralSession.userId && selected?.optString("job_id") == id) predictions = updated
                         CentralSession.loadMap()
                     } } }) { Text("Actualizar detecciones del mapa") }
                 Text("El mapa compartido usa un umbral común de 3,5.", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } }
+        }
+        predictions?.let { data ->
+            item { VialDisclosure("Modelo predictivo del mapa", "Tipo de evento y contexto · experimental") {
+                val model = data.optJSONObject("classification")
+                val proposals = data.optJSONArray("events")?.let { objects(it) }
+                    ?.mapNotNull { it.optJSONObject("classification") }
+                    ?.filter { it.optString("status") == "CLASSIFIED" } ?: emptyList()
+                Text("${proposals.count { it.optString("proposed_event_type") == "BACHE" }} posibles baches · ${proposals.count { it.optString("proposed_event_type") == "LOMO_DE_TORO" }} posibles lomos",
+                    style = MaterialTheme.typography.bodyMedium)
+                when (model?.optString("status")) {
+                    "EVALUATED" -> Text("El modelo clasifica los candidatos del mapa. Puede omitir eventos; sus propuestas requieren revisión.", style = MaterialTheme.typography.bodySmall)
+                    "PENDING_REANALYSIS" -> Text("Actualiza las detecciones del mapa para procesar esta carga con el modelo.", style = MaterialTheme.typography.bodySmall)
+                    else -> Text("No se pudo clasificar: revisa que la captura incluya giroscopio, gravedad y una ventana completa con GPS.", style = MaterialTheme.typography.bodySmall)
+                }
+                model?.optString("model_version")?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
+                Text("La intensidad de señal y el umbral individual de V0 se mantienen separados del tipo propuesto.", style = MaterialTheme.typography.bodySmall)
             } }
         }
         result?.let { data ->
@@ -380,7 +415,7 @@ import java.io.ByteArrayInputStream
                 val filtered = jobs.filter { it.getString("filename").contains(query, ignoreCase = true) }
                 if (filtered.isEmpty()) item { VialEmpty("Sin recorridos", "Actualiza las cargas o cambia la búsqueda.", RouteSymbol) }
                 items(filtered) { job ->
-                    TextButton(onClick = { selected = job; result = null; signal = null; choosing = false }, modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = { selected = job; result = null; signal = null; predictions = null; choosing = false }, modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(friendlyTripName(job.getString("filename")), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(when(job.getString("status")) { "COMPLETED" -> "Disponible"; "FAILED" -> "Requiere revisión"; else -> "En proceso" },

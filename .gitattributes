@@ -1,0 +1,2 @@
+# Runtime verifies the numeric model's exact SHA-256 on Windows and Linux.
+src/model_artifacts/event_context_20261202.json -text whitespace=cr-at-eol

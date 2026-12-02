@@ -18,6 +18,13 @@ src/**/__pycache__/
 !web/mobile-map.js
 !web/index.html
 !web/styles.css
+!web/workspace.js
+!web/view-filters.js
+!web/candidate-labels.js
+!web/brand/
+!web/brand/logo-dark.png
+!web/brand/logo-light.png
+!web/brand/icon.png
 !deploy/
 !deploy/prod-ca-2021.crt
 !scripts/

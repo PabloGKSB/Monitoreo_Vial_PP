@@ -26,6 +26,12 @@ def drop_volume_bootstrap_privileges():
         os.setgroups([])
         os.setgid(10001)
         os.setuid(10001)
+    if hasattr(os, 'geteuid') and os.geteuid() == 10001:
+        # libpq also consults HOME for optional client certificates. After
+        # dropping root, an inherited /root is inaccessible to this user.
+        import pwd
+        account = pwd.getpwuid(10001)
+        os.environ.update(HOME=account.pw_dir, USER=account.pw_name, LOGNAME=account.pw_name)
 
 
 def main():

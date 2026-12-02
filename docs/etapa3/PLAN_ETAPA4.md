@@ -3,6 +3,24 @@
 Corte: sábado 14/11/2026. Entrega: **ver nota de fecha en la sección 6**.
 Rúbrica: (1) retroalimentación 20 %, (2) 100 % del backlog 10 %, (3) pruebas exhaustivas y validación final 50 %, (4) informe final detallado 10 %, (5) conclusiones y recomendaciones 10 %.
 
+## Corte actual02/12: cierre operativo
+
+EV-63: T-17 publicado/aceptado y T-03 verificado con desviacion documentada.
+Corte15/18 tecnico, sin convertirlo en porcentaje global de Etapa4.
+
+1. T-04/T-06: corregir/comprobar continuidad bloqueada y autonomia. EV-64
+   identifica cortes de hasta575s en cuatro flujos, aun con servicio/lease
+   activos. Hay una candidata local en ensayo; no se declara correccion.
+2. T-08: completar vehiculo/montaje cuando los comunique el titular; no inferir.
+3. Consolidar informe y versionar fuente esencial; conservar limites del
+   detector, sin volver a entrenar ni solicitar otra campana.
+4. Operacion: respaldo posterior0003 de10 originales cifrado y verificado en
+   Drive privado. Calendario externo y recuperacion Auth completa pendientes;
+   no hay Drive Desktop/destino sincronizado local ni garantia RPO/RTO.
+
+Los planes desde la seccion1 conservan su fecha historica14/11 y no sustituyen
+este corte. [Detalle](CIERRE_SIN_TELEFONO_2026_12_02.md).
+
 ## 1. Estado del backlog al 14/11
 
 | Estado | Tareas | Cantidad |
@@ -48,6 +66,13 @@ Mismo teléfono, mismo montaje, auto detenido o en un tramo fijo, 4 capturas de 
 | 2, 4 | Bloqueada | Lo mismo |
 
 Resultado: tabla con descartes por cada 1.000 muestras, número y duración total de huecos, y batería por hora, por condición. Criterio: la diferencia entre pantalla encendida y bloqueada se informa con sus valores; no se declara «sin pérdidas» si hay descartes. La batería se lee a mano desde Ajustes (no está instrumentada).
+
+**Ejecutado el 22/11:** [EV-27, ensayo de continuidad](ENSAYO_CONTINUIDAD_2026_11_22.md).
+Dos capturas encendidas con calidad OK y dos bloqueadas con WARNING; se
+reproducen interrupciones de sensores/GPS aunque el servicio permanezca activo.
+E3-12 queda verificada para diagnostico estacionario. Proximo paso: corregir
+y repetir antes/despues (E3-13); autonomia pendiente porque el telefono estuvo
+conectado a alimentacion. T-04/T-06 siguen parciales.
 
 ### 2.3 T-07 · Contrato de exportación V1
 

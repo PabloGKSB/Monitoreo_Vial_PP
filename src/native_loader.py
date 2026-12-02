@@ -20,6 +20,10 @@ def load_native_trip(archive, path, manifest, metadata, require_minimum):
         if not isinstance(annotation_name, str) or PurePosixPath(annotation_name).name != annotation_name:
             raise ValueError("Invalid annotation filename")
         root = PurePosixPath(manifest).parent
+        from .capture_contract import verify_capture_contract
+        verified_contract = verify_capture_contract(archive, root, metadata)
+        if verified_contract:
+            metadata = {**metadata, 'verified_export_contract': verified_contract}
         mapping = {
             "accelerometer.csv": "total_acceleration",
             "linear_acceleration.csv": "accelerometer",

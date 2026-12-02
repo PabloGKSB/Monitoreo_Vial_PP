@@ -30,7 +30,10 @@ def test_frozen_revision_matches_models_and_compiles_postgres(monkeypatch,supaba
     revision.upgrade()
     assert set(frozen.tables) == set(metadata.tables)
     for name,table in frozen.tables.items():
-        assert list(table.columns.keys()) == list(metadata.tables[name].columns.keys())
+        # 0001 stays frozen; this column is added by 0003, exercised against
+        # real PostgreSQL in check_job_retries_postgres rather than rewriting 0001.
+        expected = [c for c in metadata.tables[name].columns.keys() if c != 'replay_canonical']
+        assert list(table.columns.keys()) == expected
         ddl = str(CreateTable(table).compile(dialect=postgresql.dialect()))
         assert "CREATE TABLE vial." in ddl
         if name == "vial.jobs":

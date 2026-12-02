@@ -86,19 +86,26 @@ def test_container_rejection_cleanup_and_invalid_profile(central):
         assert client.get(f"/v1/jobs/{job_id}/result").status_code == 409
 
 
-def test_central_recovery_of_interrupted_work(central):
-    app, store, token, owner_a, _, _ = central
+@pytest.mark.parametrize('interrupted_status', ['QUEUED', 'PROCESSING'])
+def test_central_recovery_of_interrupted_work(central, interrupted_status):
+    from datetime import datetime, timezone
+    from hashlib import sha256
+    from src.auth import Identity
+    app, store, token, owner_a, _, storage = central
+    payload = capture_bytes()
+    job_id, now = str(uuid4()), datetime.now(timezone.utc).isoformat()
+    folder = storage / job_id
+    folder.mkdir(parents=True)
+    (folder / 'input.zip').write_bytes(payload)
+    store.create_job(Identity(owner_a, 'https://fixture.supabase.co/auth/v1'), {
+        'job_id':job_id, 'status':interrupted_status, 'filename':'recover.zip',
+        'created_at':now, 'updated_at':now, 'sha256':sha256(payload).hexdigest(), 'upload_bytes':len(payload)})
     with TestClient(app) as client:
         client.headers["Authorization"] = f"Bearer {token()}"
-        job_id = upload(client,token()).json()["job_id"]
-        record = await_job(client,job_id)
-    with store.engine.begin() as connection:
-        connection.execute(jobs.update().where(jobs.c.id==UUID(job_id)).values(status="PROCESSING"))
-    with TestClient(app) as client:
-        client.headers["Authorization"] = f"Bearer {token()}"
-        recovered = client.get(f"/v1/jobs/{job_id}").json()
-        assert recovered["status"] == "FAILED"
-        assert recovered["error"]["code"] == "PROCESS_INTERRUPTED"
+        recovered = await_job(client, job_id)
+        assert recovered['status'] == 'COMPLETED' and recovered['job_id'] == job_id
+        assert len(client.get('/v1/jobs').json()) == 1
+        assert client.get(f'/v1/jobs/{job_id}/archive').content == payload
 
 
 def test_database_rejects_trip_links_across_owners(central):

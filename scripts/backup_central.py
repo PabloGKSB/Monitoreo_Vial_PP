@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
 from dotenv import load_dotenv
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 
 from src.database import database_engine, users, trips, jobs, observations
 
@@ -31,9 +31,19 @@ def backup(engine, root, destination):
     with engine.connect() as connection:
         if engine.dialect.name == 'postgresql':
             connection.exec_driver_sql('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
-        records = {table.name:[dict(row) for row in connection.execute(select(table)).mappings()]
+        schema = 'vial' if engine.dialect.name == 'postgresql' else None
+        has_canonical = 'replay_canonical' in {c['name'] for c in inspect(connection).get_columns('jobs', schema=schema)}
+        records = {table.name:[dict(row) for row in connection.execute(select(*[
+                       col for col in table.columns if col.name != 'replay_canonical' or has_canonical])).mappings()]
                    for table in (users,trips,jobs,observations)}
-    manifest = {'version':'vial-backup-1','schema_revision':'0002_backend_role',
+        # SQLite's isolated test adapter drops tzinfo; store timestamps are UTC.
+        if engine.dialect.name == 'sqlite':
+            for rows in records.values():
+                for row in rows:
+                    for key, value in row.items():
+                        if isinstance(value, datetime) and value.tzinfo is None:
+                            row[key] = value.replace(tzinfo=timezone.utc)
+    manifest = {'version':'vial-backup-1','schema_revision':'0003_job_retries' if has_canonical else '0002_backend_role',
                 'created_at':datetime.now(timezone.utc).isoformat(),
                 'counts':{name:len(rows) for name,rows in records.items()},
                 'originals':{},'missing_originals':[]}

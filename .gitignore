@@ -2,6 +2,7 @@
 # Unknown root files require review before inclusion.
 /*
 !/.gitignore
+!/.gitattributes
 !/.dockerignore
 !/.env.example
 !/README.md
@@ -195,10 +196,14 @@ Desktop.ini
 !/docs/etapa3/VALIDACION_CUENTAS_CLIENTE.md
 !/docs/etapa3/ENSAYO_ANOTACION_2026_10_30.md
 !/docs/etapa3/RESULTADO_ANOTACION_2026_10_30.md
+!/docs/etapa3/ENSAYO_CONTINUIDAD_2026_11_22.md
 !/docs/etapa3/T12_MATCHING.md
 !/docs/etapa3/T11_SENSIBILIDAD.md
 !/docs/etapa3/DECISIONES_ETAPA4.md
 !/docs/etapa3/PLAN_ETAPA4.md
+!/docs/etapa3/AVANCE_BACKLOG_2026_11_30.md
+!/docs/etapa3/VERIFICACIONES_ADICIONALES_2026_11_30.md
+!/docs/etapa3/CIERRE_SIN_TELEFONO_2026_12_02.md
 
 # Deployment guides and build inputs; arbitrary runtime files are excluded.
 /deploy/*
@@ -209,8 +214,12 @@ Desktop.ini
 !/deploy/VALIDACION.md
 !/deploy/ACCESO_GOOGLE.md
 !/deploy/INTEGRACION_V0.md
+!/deploy/INTEGRACION_MODELO.md
 !/deploy/ROLES_MAPA_APK.md
 !/deploy/DISENO_APK.md
+!/deploy/REDISENO_WEB.md
+!/deploy/CONTRATO_EXPORTACION_MINIMO.md
+!/deploy/CARGAS_REINTENTOS_COLA.md
 !/deploy/DESPLIEGUE_RAILWAY.md
 !/deploy/prod-ca-2021.crt
 !/deploy/release-files.txt

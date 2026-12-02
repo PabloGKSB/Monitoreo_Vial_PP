@@ -8,6 +8,7 @@ import json
 
 from .analyzer import TripAnalyzer
 from .config import AnalysisConfig
+from .experimental_classifier import classify_candidates
 
 ALGORITHM = "v0-community-1"
 MAX_MAPPED_EVENTS = 5000
@@ -32,7 +33,13 @@ def analyze_shared_detection(path):
     events = result.events
     located = events.loc[events.gps_status == "OK"]
     columns = ["event_id", "seconds_elapsed", "latitude", "longitude", "severity", "event_score"]
+    mapped = located.head(MAX_MAPPED_EVENTS)
+    classification, proposed = classify_candidates(result.trip, result.gps, mapped)
+    records = json.loads(mapped.reindex(columns=columns).to_json(orient="records"))
+    for record in records:
+        if record['event_id'] in proposed:
+            record['classification'] = proposed[record['event_id']]
     snapshot.update(event_count=len(events), unlocated_count=len(events) - len(located),
-                    events=json.loads(located.reindex(columns=columns).head(MAX_MAPPED_EVENTS).to_json(orient="records")),
+                    events=records, classification=classification,
                     truncated=len(located) > MAX_MAPPED_EVENTS)
     return snapshot

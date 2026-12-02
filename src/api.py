@@ -100,7 +100,8 @@ def inspect_archive(path: Path, filename: str | None = None) -> InspectionResult
                  "gps_fix_count": len(gps), "route_part_count": len(features),
                  "quality_status": quality.overall_status.value,
                  "queue_dropped": trip.metadata.get("queue_dropped"),
-                 "capture_state": trip.metadata.get("state")},
+                 "capture_state": trip.metadata.get("state"),
+                 "verified_export_contract": trip.metadata.get("verified_export_contract")},
         quality=quality.to_dict(), warnings=trip.warnings,
         sensors={name: {"record_count": len(frame), "source_file": trip.source_files.get(name)}
                  for name, frame in trip.sensors.items()},

@@ -1,4 +1,38 @@
-# Respaldo, retencion y recuperacion propuestos
+# Respaldo, retencion y recuperacion
+
+Corte posterior al despliegue02/12 (EV-63): esquema0003 y diez originales
+respaldados con snapshot consistente PostgreSQL/Auth, cifrado y verificado
+externamente en cuatro partes. Misma clave fuera del PC, nunca en Drive.
+Se conservan versiones anteriores. No se activo un calendario: falta un
+destino sincronizable para ejecucion desatendida y el ensayo completo Auth.
+La propuesta historica de horarios no equivale a un cron creado.
+
+
+Actualizacion02/12/2026 (EV-61): nuevo respaldo consistente de PostgreSQL/Auth
+y ocho originales, cifrado y descargado/verificado desde Drive privado.
+Se reutiliza la clave ya conservada fuera del PC; nunca se guarda en Drive.
+Se restauro la aplicacion real en PostgreSQL descartable: ocho trabajos y sus
+archivos, IDs, estados y JSON preservados. La recuperacion completa del
+servicio Supabase Auth y el calendario automatizado siguen sin ensayarse.
+Los scripts de aplicacion admiten esquemas0002/0003 y conservan duplicados
+historicos; ver [contrato de reintentos](CARGAS_REINTENTOS_COLA.md).
+
+Actualizacion del 25/11/2026: se usa una carpeta privada de Google Drive
+elegida por el titular. El respaldo real del 22/11 contiene PostgreSQL/Auth,
+roles sin passwords y snapshot de aplicacion con seis originales. Se cifro
+con age, se guardo en tres partes y se verifico descargando, reuniendo y
+descifrando la copia externa. El titular confirma la clave fuera del computador.
+El 25/11 la API se activo en Railway tras verificar originales y persistencia;
+la llave temporal de acceso al volumen fue revocada.
+
+No hay calendario automatico ni restauracion completa de Supabase Auth
+ensayada; los RPO/RTO siguen siendo objetivos. Para cada nueva copia, usar
+el volumen real de Railway y una ventana sin recepciones/trabajos; el archivo
+local antiguo ya no representa futuras cargas al servidor. Crear una copia
+actual y comprobarla antes de migrar o borrar originales. No se contrato R2.
+Detalle y limites en [estado del despliegue](DESPLIEGUE_RAILWAY.md).
+
+## Propuesta historica del 18 de octubre
 
 Fecha: 2026-10-18. Esta es una politica preparada; no hay destino remoto,
 automatizacion, credenciales de respaldo ni restauracion acreditada.

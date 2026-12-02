@@ -21,10 +21,13 @@ def test_quota_is_private_and_rejected_upload_is_removed(store, tmp_path, identi
     app = create_central_app(store, verifier, tmp_path / 'files', max_jobs_24h=1)
     with TestClient(app) as client:
         client.headers['Authorization'] = f'Bearer {token(owner_a)}'
-        first = client.post('/v1/jobs', files={'file': ('a.zip', capture_bytes())})
+        payload = capture_bytes()
+        first = client.post('/v1/jobs', files={'file': ('a.zip', payload)})
         assert first.status_code == 202
         await_job(client, first.json()['job_id'])
-        response = client.post('/v1/jobs', files={'file': ('a.zip', capture_bytes())})
+        replay = client.post('/v1/jobs', files={'file': ('a.zip', payload)})
+        assert replay.status_code == 200 and replay.json()['job_id'] == first.json()['job_id']
+        response = client.post('/v1/jobs', files={'file': ('different.zip', capture_bytes(invalid_gps=True))})
         assert response.status_code == 429
         assert len(list((tmp_path / 'files').iterdir())) == 1
         assert len(client.get('/v1/jobs').json()) == 1

@@ -38,6 +38,8 @@ object CentralSession {
         private set
     var map by mutableStateOf<JSONObject?>(null)
         private set
+    var mapFilters by mutableStateOf(MapFilters())
+        private set
     private var access: String? = null
     private var refresh: String? = null
     private var supabase = ""
@@ -124,16 +126,18 @@ object CentralSession {
         try { return http(origin + path, method, body, bearer = access).also { check(current == generation) { "La cuenta cambió" } } }
         catch (error: HttpFailure) { if (error.status == 401) signOutLocal(); throw error }
     }
-    suspend fun loadMap() {
+    suspend fun loadMap(filters: MapFilters = mapFilters) {
         val current = generation
-        val data = request("/v1/map?limit=5")
-        if (current == generation) map = data
+        val query = filters.query()
+        val data = request("/v1/map?limit=5" + if (query.isEmpty()) "" else "&$query")
+        if (current == generation) { mapFilters = filters; map = data }
     }
     suspend fun moreMap() {
         val before = map ?: return
         if (before.isNull("next_offset")) return
         val current = generation
-        val next = request("/v1/map?limit=5&offset=${before.getInt("next_offset")}")
+        val query = mapFilters.query()
+        val next = request("/v1/map?limit=5&offset=${before.getInt("next_offset")}" + if (query.isEmpty()) "" else "&$query")
         if (current != generation) return
         val combined = JSONObject(before.toString())
         val features = combined.getJSONArray("features")
@@ -168,7 +172,7 @@ object CentralSession {
                     file.inputStream().use { it.copyTo(output) }
                     output.write("\r\n--$boundary--\r\n".toByteArray())
                 }
-                if (connection.responseCode != 202) throw HttpFailure(connection.responseCode)
+                if (connection.responseCode !in listOf(200, 202)) throw HttpFailure(connection.responseCode)
                 JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             } finally { connection.disconnect() }
         }
@@ -191,6 +195,7 @@ object CentralSession {
     fun signOutLocal() {
         generation++; pending = null; access = null; refresh = null; userId = null
         analyst = false; email = ""; map = null; message = "Sesión cerrada."; operationFailed = false
+        mapFilters = MapFilters()
     }
     fun dismissMessage() { if (!busy) { message = ""; operationFailed = false } }
     suspend fun operation(action: suspend () -> Unit) {

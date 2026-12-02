@@ -132,3 +132,47 @@ def test_active_postgres_database_name_is_rejected_before_connecting(tmp_path):
     with pytest.raises(ValueError, match='vial_restore_'):
         restore(engine, tmp_path/'not-opened.zip', tmp_path/'not-created')
     assert not (tmp_path/'not-created').exists()
+
+
+def test_old_snapshot_duplicates_remain_accessible_after_new_schema_restore(target_engine, tmp_path):
+    def duplicate(rows, manifest, contents):
+        row = dict(rows['jobs'][0], id=str(uuid4()), created_at='2026-10-18T12:35:00+00:00')
+        rows['jobs'].append(row)
+        manifest['counts']['jobs'] += 1
+        manifest['originals'][row['id']] = row['sha256']
+        contents['archives/' + row['id'] + '/input.zip'] = next(v for v in contents.values() if isinstance(v, bytes))
+    path, rows, original = snapshot(tmp_path, duplicate)
+    before = path.read_bytes()
+    target = tmp_path / 'legacy-duplicates'
+    restore(target_engine, path, target)
+    with target_engine.connect() as connection:
+        actual = connection.execute(select(jobs).order_by(jobs.c.created_at)).mappings().all()
+        assert len(actual) == 2
+        assert [r['replay_canonical'] for r in actual] == [True, False]
+        assert all(r['status'] == 'COMPLETED' for r in actual)
+        assert {str(r['id']) for r in actual} == {r['id'] for r in rows['jobs']}
+        assert all(r['result'] == rows['jobs'][0]['result'] for r in actual)
+    assert path.read_bytes() == before
+    assert all((target / r['id'] / 'input.zip').read_bytes() == original for r in rows['jobs'])
+
+
+def test_new_snapshot_roundtrip_retains_canonical_flag(target_engine, tmp_path):
+    path, rows, _ = snapshot(tmp_path)
+    restore(target_engine, path, tmp_path / 'source-originals')
+    from scripts.backup_central import backup
+    new_snapshot = tmp_path / 'new-schema.zip'
+    result = backup(target_engine, tmp_path / 'source-originals', new_snapshot)
+    assert result['schema_revision'] == '0003_job_retries'
+    manifest, restored = inspect_snapshot(new_snapshot)
+    assert restored['jobs'][0]['replay_canonical'] is True
+    assert str(restored['jobs'][0]['id']) == rows['jobs'][0]['id']
+
+
+@pytest.mark.parametrize('value', [None, 1, 'false'])
+def test_new_snapshot_requires_boolean_canonical_flag(tmp_path, value):
+    def mutate(rows, manifest, _):
+        manifest['schema_revision'] = '0003_job_retries'
+        rows['jobs'][0]['replay_canonical'] = value
+    path, _, _ = snapshot(tmp_path, mutate)
+    with pytest.raises(ValueError, match='booleana'):
+        inspect_snapshot(path)

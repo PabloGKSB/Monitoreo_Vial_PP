@@ -34,8 +34,11 @@ object CaptureState {
         stopRequested = false
         snapshot = CaptureSnapshot(phase = "Preparando sensores", busy = true)
         try {
+            val prefs = context.getSharedPreferences("session_profile", Context.MODE_PRIVATE)
+            val profile = SessionProfile(SessionProfile.labels.keys.associateWith { prefs.getString(it, "").orEmpty() }).toJson()
             ContextCompat.startForegroundService(context, Intent(context, RecordingService::class.java)
                 .putExtra("annotations", annotations.absolutePath)
+                .putExtra("session_profile", profile)
                 .putExtra("gps_requested", gpsRequested && GpsAccess.requested(context))
                 .putExtra("started_from_visible_ui", uiVisible)
                 .putExtra("annotation_origin_monotonic_ms", SesionActual.reloj!!.startedMonotonicMs)

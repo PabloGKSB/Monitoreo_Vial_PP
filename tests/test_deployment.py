@@ -66,3 +66,35 @@ def test_preflight_rejects_unencrypted_upstream_and_ephemeral_storage(tmp_path):
     env.update(VIAL_VOLUME_ROOT=str(tmp_path), VIAL_PERSISTENT_STORAGE_CONFIRMED='1')
     with pytest.raises(ValueError, match='pooler y PostgreSQL'):
         deployment_preflight(env, Engine())
+
+
+def test_volume_bootstrap_drops_privileges_and_replaces_root_home(monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    import run_server
+
+    identity = {'uid': 0}
+    operations = []
+    monkeypatch.setenv('RAILWAY_VOLUME_MOUNT_PATH', '/data')
+    monkeypatch.setenv('VIAL_API_STORAGE', '/data/archives')
+    monkeypatch.setenv('HOME', '/root')
+    monkeypatch.setenv('USER', 'root')
+    monkeypatch.setenv('LOGNAME', 'root')
+    monkeypatch.setenv('PGSSLMODE', 'verify-full')
+    monkeypatch.setattr(run_server.os, 'geteuid', lambda: identity['uid'], raising=False)
+    monkeypatch.setattr(run_server.Path, 'is_symlink', lambda self: False)
+    monkeypatch.setattr(run_server.Path, 'mkdir', lambda self, **kwargs: None)
+    monkeypatch.setattr(run_server.os, 'chown', lambda path, uid, gid: operations.append(('chown', uid, gid)), raising=False)
+    monkeypatch.setattr(run_server.os, 'setgroups', lambda groups: operations.append(('groups', groups)), raising=False)
+    monkeypatch.setattr(run_server.os, 'setgid', lambda gid: operations.append(('gid', gid)), raising=False)
+    monkeypatch.setattr(run_server.os, 'setuid', lambda uid: identity.update(uid=uid), raising=False)
+    monkeypatch.setitem(sys.modules, 'pwd', SimpleNamespace(
+        getpwuid=lambda uid: SimpleNamespace(pw_dir='/home/vial', pw_name='vial')))
+
+    run_server.drop_volume_bootstrap_privileges()
+
+    assert identity['uid'] == 10001
+    assert operations == [('chown', 10001, 10001), ('chown', 10001, 10001), ('groups', []), ('gid', 10001)]
+    assert run_server.os.environ['HOME'] == '/home/vial'
+    assert run_server.os.environ['USER'] == run_server.os.environ['LOGNAME'] == 'vial'
+    assert run_server.os.environ['PGSSLMODE'] == 'verify-full'

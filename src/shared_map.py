@@ -1,6 +1,24 @@
 """Build the pilot's shared map without exposing ZIPs, accounts or sensor data."""
 from bisect import bisect_left
 import math
+import re
+
+
+def classification_properties(value):
+    """Only coarse experimental outputs are shared; never features or diagnostics."""
+    if not isinstance(value, dict):
+        return None
+    if (value.get('status') == 'CLASSIFIED'
+            and value.get('proposed_event_type') in {'BACHE', 'LOMO_DE_TORO'}
+            and re.fullmatch(r'mv-event-context-\d{8}-r\d+', str(value.get('model_version', '')))):
+        result = {'status': 'CLASSIFIED', 'proposed_event_type': value['proposed_event_type'],
+                  'model_version': value['model_version'], 'scientific_status': 'EXPERIMENTAL',
+                  'event_presence_confirmed': False, 'alignment_status': 'EXPLORATORY'}
+        if value.get('signal_context') in {'CAMINO_MALO_REFERENCIADO', 'TRANQUILA_PROVISIONAL'}:
+            result['signal_context'] = value['signal_context']
+        return result
+    return {'status': 'NOT_EVALUATED', 'scientific_status': 'EXPERIMENTAL',
+            'event_presence_confirmed': False}
 
 
 def finite(value):
@@ -47,6 +65,9 @@ def map_features(job_id, result):
                           'event_id': str(event.get('event_id', ''))[:64],
                           'severity': event.get('severity') if event.get('severity') in {'LEVE', 'MEDIA', 'ALTA'} else None,
                           'event_score': event.get('event_score') if finite(event.get('event_score')) else None}
+            classification = classification_properties(event.get('classification'))
+            if classification is not None:
+                properties['classification'] = classification
             features.append({'type': 'Feature', 'geometry': {'type': 'Point', 'coordinates': [lon, lat]},
                              'properties': properties})
     return features, omitted

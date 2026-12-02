@@ -17,11 +17,12 @@ from test_api import await_job
 from test_central_api import central
 
 
-def native_candidate_archive(tmp_path, *, invalid_gps=False, gps_gap=False):
+def native_candidate_archive(tmp_path, *, invalid_gps=False, gps_gap=False, duration=12, model_sensors=False):
     """Native sensor units/clocks with a synthetic impulse at six seconds."""
     path = tmp_path / 'candidate-native.zip'
     origin, epoch = 242845000000000, 1790614908000
-    elapsed = np.arange(600) / 50
+    sample_hz = 100 if model_sensors else 50
+    elapsed = np.arange(duration * sample_hz) / sample_hz
     rng = np.random.default_rng(7)
     axes = rng.normal(0, .05, (len(elapsed), 3))
     axes[np.abs(elapsed - 6) < .06, 2] += 6
@@ -31,7 +32,7 @@ def native_candidate_archive(tmp_path, *, invalid_gps=False, gps_gap=False):
         return {'sensor_timestamp_ns': origin + delta, 'seconds_elapsed': seconds,
                 'epoch_ms_derived': epoch + delta // 1000000}
 
-    gps_seconds = np.r_[np.arange(4), np.arange(9, 13)] if gps_gap else np.arange(13)
+    gps_seconds = np.r_[np.arange(4), np.arange(9, duration+1)] if gps_gap else np.arange(duration+1)
     metadata = {'schema_version': 'capture-preview-2', 'origin_monotonic_ns': str(origin),
                 'origin_epoch_ms': epoch, 'annotation_origin_monotonic_ms': origin // 1000000,
                 'annotations_file': 'marks.csv', 'state': 'COMPLETED', 'queue_dropped': 0}
@@ -42,6 +43,11 @@ def native_candidate_archive(tmp_path, *, invalid_gps=False, gps_gap=False):
         archive.writestr('gps.csv', pd.DataFrame({**clock(gps_seconds),
             'latitude': 100 if invalid_gps else -38.7 + gps_seconds * .00005,
             'longitude': -72.6, 'speed_mps': 5, 'horizontal_accuracy_m': 6}).to_csv(index=False))
+        if model_sensors:
+            archive.writestr('gyroscope.csv', pd.DataFrame({**clock(elapsed),
+                'x': .01*np.sin(elapsed), 'y': .02*np.cos(elapsed), 'z': .01}).to_csv(index=False))
+            archive.writestr('gravity.csv', pd.DataFrame({**clock(elapsed),
+                'x': 0, 'y': 0, 'z': 9.80665}).to_csv(index=False))
         archive.writestr('marks.csv', 'trip_id,epoch_ms,elapsed_ms,event_type\n')
     return path
 
@@ -159,7 +165,10 @@ def test_candidate_refresh_uses_the_same_bounded_worker_as_uploads(central, iden
             try:
                 assert entered.wait(5)
                 assert client.post(f'/v1/jobs/{job}/shared-detections').status_code == 429
-                assert client.post('/v1/jobs', files={'file': ('trip.zip', path.read_bytes(), 'application/zip')}).status_code == 429
+                replay = client.post('/v1/jobs', files={'file': ('trip.zip', path.read_bytes(), 'application/zip')})
+                assert replay.status_code == 200 and replay.json()['job_id'] == job
+                from test_api import capture_bytes
+                assert client.post('/v1/jobs', files={'file': ('new.zip', capture_bytes(), 'application/zip')}).status_code == 429
             finally:
                 release.set()
             assert future.result().status_code == 200

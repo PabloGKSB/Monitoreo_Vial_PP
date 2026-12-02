@@ -216,13 +216,12 @@ fun MonitoringApp() {
         if (!trip.imuDirectory.isDirectory) { actionError = "Este registro solo contiene anotaciones; no tiene una captura de sensores para subir"; return }
         scope.launch {
             var temporary: File? = null
+            actionError = null
             try {
                 CaptureState.exporting = true
                 val archive = withContext(Dispatchers.IO) {
-                    File.createTempFile("recorrido-", ".zip", context.cacheDir).also {
-                        temporary = it
-                        ImuArchive.create(trip.imuDirectory, trip.file, it)
-                    }
+                    ImuArchive.createTemporary(trip.imuDirectory, trip.file, context.cacheDir)
+                        .also { temporary = it }
                 }
                 CaptureState.exporting = false
                 CentralSession.upload(archive)
@@ -457,6 +456,9 @@ fun MonitoringApp() {
                                 else context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
                             }, enabled = !active && !capture.busy) { Text("Permisos de ubicación") }
                         } }
+                        item { VialDisclosure("Ficha de sesión", "Vehículo, montaje y recorrido") {
+                            com.monitoreovial.anotador.capture.SessionProfilePanel(enabled = !active && !capture.busy && !pendingGpsStart)
+                        } }
                         item { VialDisclosure("Sensores del dispositivo", "Disponibilidad y características") {
                             sensors.forEach { sensor -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 SensorRow(sensor.name, if (sensor.available) "100 Hz solicitados" else "No disponible", if (sensor.available) Good else Amber)
@@ -670,6 +672,17 @@ fun MonitoringApp() {
                 if (m.has("gps_final_state")) Text("GPS: ${m.optString("gps_final_state")}", style = MaterialTheme.typography.bodySmall)
             }
             if (metadata == null && metadataError == null) Text("Sin metadatos de sensores", style = MaterialTheme.typography.bodySmall)
+        } }
+        item { VialDisclosure("Ficha de esta captura", "Datos guardados al iniciar") {
+            val profile = metadata?.optJSONObject("session_profile")
+            if (profile == null) Text("Esta captura no tiene ficha de sesión.", style = MaterialTheme.typography.bodySmall)
+            else com.monitoreovial.anotador.capture.SessionProfile.labels.forEach { (key,label) ->
+                Text("$label: ${if (profile.isNull(key)) "Desconocido" else profile.optString(key)}", style = MaterialTheme.typography.bodySmall)
+            }
+            metadata?.let { m ->
+                if (m.has("device")) Text("Dispositivo: ${m.optString("device")}", style = MaterialTheme.typography.bodySmall)
+                if (m.has("app_version")) Text("Versión de la app: ${m.optString("app_version")}", style = MaterialTheme.typography.bodySmall)
+            }
         } }
         item { VialSection("Marcas manuales") }
         if (trip.events.isEmpty()) item { VialEmpty("Sin marcas registradas", "Las detecciones automáticas se consultan en Mapa.", Icons.Default.Edit) }
