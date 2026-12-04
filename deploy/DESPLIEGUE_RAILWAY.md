@@ -1,5 +1,17 @@
 # Preparacion real de Railway
 
+## Estado de entrega al 04/12/2026
+
+Despliegue vigente `af952505-b23f-41a1-866a-47412bd9275f`, SUCCESS, con cola
+persistente, revision0003 y el mismo modelo activo. Aceptacion remota y respaldo
+posteriores al primer paquete del modelo: [cargas y reintentos](CARGAS_REINTENTOS_COLA.md)
+y [EV-63/64](../docs/etapa3/CIERRE_SIN_TELEFONO_2026_12_02.md).
+La fuente publicada se versiono y verifico en GitHub Actions el02/12. Las secciones
+inferiores conservan el corte previo del paquete aislado y su historial; sus
+menciones a cola/instalacion/push pendientes no sustituyen esta actualizacion.
+
+## Primer corte de publicacion del modelo y antecedentes
+
 Actualizacion: **2 de diciembre de 2026** (America/Santiago).
 Estado: **API/web publicas con modelo predictivo experimental activo por defecto**.
 

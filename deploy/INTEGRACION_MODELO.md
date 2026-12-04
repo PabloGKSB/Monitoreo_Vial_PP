@@ -1,5 +1,18 @@
 # Modelo predictivo en API, web y APK
 
+## Actualizacion de entrega al 04/12/2026
+
+El modelo sigue activo por defecto y con los mismos pesos. Posteriormente al
+primer paquete aislado se publico la cola con0003; despliegue vigente
+`af952505-b23f-41a1-866a-47412bd9275f`. APK instalada y comprobada con Google,
+mapa y reenvio real por4G. La [aceptacion EV-63/64](../docs/etapa3/CIERRE_SIN_TELEFONO_2026_12_02.md)
+y el [contrato de cola](CARGAS_REINTENTOS_COLA.md) registran ese cierre.
+Las menciones inferiores a instalacion/cola pendientes corresponden al primer
+corte del modelo, conservado como antecedente. No cambiaron las metricas ni
+los limites cientificos por publicar o integrar el repositorio.
+
+## Primer paquete publicado y funcionamiento
+
 02/12/2026. **Publicado en Railway y activo por defecto** al procesar una
 carga o actualizar sus candidatos. Despliegue
 `1ae5f99d-1224-4e62-a6c0-cbb4ec217410`, SUCCESS, autorizado expresamente.

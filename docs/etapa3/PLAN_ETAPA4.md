@@ -3,14 +3,29 @@
 Corte: sábado 14/11/2026. Entrega: **ver nota de fecha en la sección 6**.
 Rúbrica: (1) retroalimentación 20 %, (2) 100 % del backlog 10 %, (3) pruebas exhaustivas y validación final 50 %, (4) informe final detallado 10 %, (5) conclusiones y recomendaciones 10 %.
 
-## Corte actual02/12: cierre operativo
+## Decisión de cierre del 03/12/2026
+
+El titular solicita priorizar el informe y dejar T-04 y T-06 pendientes, sin
+continuar sus correcciones ni ensayos para esta entrega. Se conservan los
+resultados negativos, las limitaciones y los estados P; no se presentan como
+resueltas por decisión administrativa. T-08 espera los datos reales de vehículo
+y montaje que el titular enviará posteriormente. El corte sigue siendo
+15/18 tareas técnicas verificadas, no un porcentaje global de Etapa 4.
+
+La candidata de recuperación de sensores fue descartada tras el ensayo físico
+EV-64. Se restauró la APK estable. Código y guías esenciales quedaron publicados
+en Git en f88db74; Actions 46976520641 verificó imagen Linux y recuperación en
+PostGIS. El informe de trabajo se conserva en Word y HTML bajo
+`.api_local/closure-20261202/report/`; se adaptará al formato que aporte el titular.
+
+## Corte del 02/12: cierre operativo (antecedente)
 
 EV-63: T-17 publicado/aceptado y T-03 verificado con desviacion documentada.
 Corte15/18 tecnico, sin convertirlo en porcentaje global de Etapa4.
 
 1. T-04/T-06: corregir/comprobar continuidad bloqueada y autonomia. EV-64
    identifica cortes de hasta575s en cuatro flujos, aun con servicio/lease
-   activos. Hay una candidata local en ensayo; no se declara correccion.
+   activos. La candidata local no supero el ensayo fisico y fue descartada.
 2. T-08: completar vehiculo/montaje cuando los comunique el titular; no inferir.
 3. Consolidar informe y versionar fuente esencial; conservar limites del
    detector, sin volver a entrenar ni solicitar otra campana.

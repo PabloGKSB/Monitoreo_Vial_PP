@@ -72,6 +72,14 @@ build/
 .codex/
 .agents/
 .aws/
+.ssh/
+.supabase/
+.railway/
+.netrc
+.npmrc
+.pypirc
+.pgpass
+.pg_service.conf
 .env
 .env.*
 *.env
@@ -123,15 +131,46 @@ dumps/
 *.tgz
 *.bak
 *.dump
+*.pgdump
+*.backup
+*.sql.gz
+*.sql.age
+*.age
+*.age.part*
+*.gpg
 *.db
+*.db-*
+*.db3
 *.sqlite
+*.sqlite-*
 *.sqlite3
+*.sqlite3-*
 *.apk
 *.aab
 *.log
 *.hprof
 *.heapdump
 /capturas/
+
+# Report screenshots and galleries are local; reviewed brand assets stay public.
+/Capturas_Informe_*/
+/Capturas_Informe_*.zip
+
+# Experimental model caches and raw numeric datasets are not runtime artifacts.
+# The reviewed numeric JSON in src/model_artifacts remains included.
+*.joblib
+*.pkl
+*.pickle
+*.npy
+*.npz
+*.parquet
+*.feather
+*.h5
+*.hdf5
+
+# Browser/network traces and partial downloads may contain private data.
+*.har
+*.crdownload
 
 # Academic drafts and personal review artifacts remain local.
 *.docx

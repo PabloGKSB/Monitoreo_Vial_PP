@@ -1,13 +1,16 @@
 # Backlog de Etapa 3
 
 Corte inicial: **2026-10-09**. Entrega Etapa3: **2026-10-30**.
-Actualizacion: **2026-12-02** (Etapa4).
+Actualizacion: **2026-12-03** (Etapa4; decision documental, sin nuevas pruebas).
 El30/11 quedaron13 tareas originales verificadas. El02/12 se cierran
 tecnicamente T-17 (API/cola/reintentos publicados y aceptados) y T-03
 (LocationManager adoptado como desviacion documentada, con GPS real).
 Recuento actual: **15 V,3 P,0 N =15/18 (83,3%)**; no es una nota ni el
 porcentaje global de Etapa4. T-04/T-06 siguen parciales por interrupciones
 con pantalla bloqueada/autonomia; T-08 espera datos reales del autor.
+El03/12 el titular solicita dejarlas pendientes para esta entrega y priorizar
+el informe: T-04/T-06 no se siguen corrigiendo ni ensayando ahora. T-08 espera
+la informacion de montaje que enviara posteriormente. No cambia el recuento.
 El modelo SVM/RF permanece publicado y activo por defecto. Su clasificacion
 experimental no confirma presencia de baches ni80% de deteccion continua.
 Evidencias nuevas: EV-61/62 (preparacion), EV-63 (aceptacion remota/GPS) y

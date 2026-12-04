@@ -1,5 +1,17 @@
 # Preparacion de despliegue de Monitoreo Vial
 
+## Estado de entrega al 04/12/2026
+
+API/web y modelo activos, cola persistente y migracion0003 publicados y aceptados
+el02/12. APK instalada y comprobada con cuenta real, mapa y reenvio200 por4G.
+Diez trabajos/originales conservados tras reinicio remoto con cola vacia; respaldo
+posterior cifrado y descargado/verificado desde Drive privado. Detalle vigente:
+[cola/reintentos](CARGAS_REINTENTOS_COLA.md) y [EV-63/64](../docs/etapa3/CIERRE_SIN_TELEFONO_2026_12_02.md).
+T-04/T-06 y ficha realT-08 siguen parciales. No hay nueva publicacion por este
+cierre documental ni afirmacion de restauracion Auth completa.
+
+## Corte inicial del 02/12 y antecedentes de preparacion
+
 Actualizado: 2026-12-02. Estado: **API y web operativas en Railway con modelo predictivo experimental activo por defecto**.
 Origen: <https://monitoreo-vial-production.up.railway.app>.
 Publicado el 02/12 con autorizacion expresa: [modelo predictivo integrado](INTEGRACION_MODELO.md),
