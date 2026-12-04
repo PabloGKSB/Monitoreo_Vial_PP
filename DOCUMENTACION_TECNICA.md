@@ -1,5 +1,11 @@
 # Guía técnica y académica del Prototipo V0
 
+> Documento de fundamentos del V0 original. La versión de entrega integra además
+> APK, API, web, cola persistente y clasificación experimental SVM/RF. Su resumen
+> vigente está en el [README](README.md); la integración predictiva y sus límites
+> están en [INTEGRACION_MODELO.md](deploy/INTEGRACION_MODELO.md). Las explicaciones
+> del V0 que siguen no describen por sí solas toda la plataforma publicada.
+
 ## 1. Propósito de este documento
 
 Este documento explica cómo está construido el prototipo de monitoreo vial, qué responsabilidad tiene cada archivo Python, por qué se eligieron sus librerías, qué fundamentos matemáticos utiliza y cómo podría evolucionar hacia un sistema académico y tecnológico más completo.

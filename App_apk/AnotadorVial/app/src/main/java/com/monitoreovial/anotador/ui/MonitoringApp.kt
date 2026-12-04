@@ -30,6 +30,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,6 +44,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import com.monitoreovial.anotador.*
+import com.monitoreovial.anotador.central.CentralSession
+import com.monitoreovial.anotador.central.CentralAccountPanel
+import com.monitoreovial.anotador.central.CentralMapPanel
+import com.monitoreovial.anotador.central.CentralAnalystPanel
 import com.monitoreovial.anotador.capture.CaptureState
 import com.monitoreovial.anotador.capture.GpsAccess
 import com.monitoreovial.anotador.capture.CaptureSchema
@@ -63,9 +68,6 @@ import java.util.Locale
 
 private val Good = Color(0xFF16805D)
 private val Amber = Color(0xFFA56500)
-private val Blue = Color(0xFF1462E8)
-private val tabs = listOf("Inicio", "Recorridos", "Eventos", "Ajustes")
-private val tabIcons = listOf(Icons.Default.Home, Icons.Default.Place, Icons.AutoMirrored.Filled.List, Icons.Default.Settings)
 private data class SensorInfo(val name: String, val available: Boolean, val deviceName: String)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -74,6 +76,14 @@ fun MonitoringApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("monitoring_ui", Context.MODE_PRIVATE) }
     var dark by rememberSaveable { mutableStateOf(prefs.getBoolean("dark", false)) }
+    SideEffect {
+        (context as? android.app.Activity)?.let { activity ->
+            androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView).apply {
+                isAppearanceLightStatusBars = !dark
+                isAppearanceLightNavigationBars = !dark
+            }
+        }
+    }
     var overlay by rememberSaveable { mutableStateOf(prefs.getBoolean("overlay", true)) }
     var overlayPermission by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var gpsEnabled by rememberSaveable { mutableStateOf(GpsAccess.requested(context)) }
@@ -92,6 +102,7 @@ fun MonitoringApp() {
     var confirmingStop by rememberSaveable { mutableStateOf(false) }
     var elapsed by remember { mutableLongStateOf(0) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(CentralSession.analyst) { if (!CentralSession.analyst && tab == 5) tab = 0 }
     val active = SesionActual.activa
     val capture = CaptureState.snapshot
     val documents = remember { context.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) }
@@ -174,7 +185,7 @@ fun MonitoringApp() {
         }
     }
     BackHandler(selectedPath != null || tab != 0) {
-        if (selectedPath != null) selectedPath = null else tab = 0
+        if (selectedPath != null) selectedPath = null else tab = when (tab) { 2 -> 1; 5 -> 3; else -> 0 }
     }
     fun export(trip: SavedTrip) {
         if (CaptureState.exporting || (trip.file == SesionActual.archivo && (active || capture.busy))) return
@@ -199,114 +210,197 @@ fun MonitoringApp() {
             finally { CaptureState.exporting = false }
         }
     }
-    val scheme = if (dark) darkColorScheme(primary = Color(0xFF9BBEFF), secondary = Color(0xFF76D6B1),
-        background = Color(0xFF151719), surface = Color(0xFF1C1F22)) else lightColorScheme(
-        primary = Blue, secondary = Good, tertiary = Amber, background = Color(0xFFF7F9FC),
-        surface = Color.White, surfaceVariant = Color(0xFFEDF1F6), onSurface = Color(0xFF192431),
-        onBackground = Color(0xFF192431), onSurfaceVariant = Color(0xFF526173))
-    val base = Typography()
-    val type = base.copy(titleLarge = base.titleLarge.copy(letterSpacing = 0.sp, fontWeight = FontWeight.Bold),
-        titleMedium = base.titleMedium.copy(letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold),
-        bodyLarge = base.bodyLarge.copy(letterSpacing = 0.sp), bodyMedium = base.bodyMedium.copy(letterSpacing = 0.sp),
-        bodySmall = base.bodySmall.copy(letterSpacing = 0.sp), labelLarge = base.labelLarge.copy(letterSpacing = 0.sp),
-        labelMedium = base.labelMedium.copy(letterSpacing = 0.sp), labelSmall = base.labelSmall.copy(letterSpacing = 0.sp))
-    MaterialTheme(colorScheme = scheme, typography = type, shapes = Shapes(
-        small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(8.dp), large = RoundedCornerShape(8.dp))) {
+    fun uploadCentral(trip: SavedTrip) {
+        if (CentralSession.busy || CaptureState.exporting) return
+        if (CentralSession.userId == null) { actionError = "Inicia sesión en Inicio antes de subir un ZIP"; return }
+        if (!trip.imuDirectory.isDirectory) { actionError = "Este registro solo contiene anotaciones; no tiene una captura de sensores para subir"; return }
+        scope.launch {
+            var temporary: File? = null
+            actionError = null
+            try {
+                CaptureState.exporting = true
+                val archive = withContext(Dispatchers.IO) {
+                    ImuArchive.createTemporary(trip.imuDirectory, trip.file, context.cacheDir)
+                        .also { temporary = it }
+                }
+                CaptureState.exporting = false
+                CentralSession.upload(archive)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { actionError = "No se pudo preparar la carga. El recorrido local se conserva." }
+            finally { CaptureState.exporting = false; temporary?.delete() }
+        }
+    }
+    VialTheme(dark) {
         Scaffold(
-            topBar = { TopAppBar(title = {
-                Column { Text(if (selectedPath != null) "Detalle del recorrido" else "Anotador Vial", style = MaterialTheme.typography.titleLarge)
-                    if (selectedPath == null) Text("Monitoreo vial", style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }, navigationIcon = { if (selectedPath != null) ToolButton("Volver", Icons.AutoMirrored.Filled.ArrowBack) { selectedPath = null } },
-                actions = { if (selectedPath == null && (tab == 1 || tab == 2)) ToolButton("Actualizar", Icons.Default.Refresh) { refresh++ } }) },
-            bottomBar = { NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                tabs.forEachIndexed { index, title -> NavigationBarItem(selected = tab == index,
-                    onClick = { tab = index; selectedPath = null }, icon = { Icon(tabIcons[index], null) },
-                    label = { Text(title, maxLines = 1) }, modifier = Modifier.testTag("tab_$index")) }
-            } }
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = { TopAppBar(
+                title = { Text(if (selectedPath != null) "Tu recorrido" else when (tab) {
+                    1 -> "Recorridos"; 2 -> "Eventos"; 3 -> "Tu cuenta"; 4 -> "Mapa vial"; 5 -> "Análisis"; else -> "Monitoreo Vial"
+                }, style = MaterialTheme.typography.titleLarge) },
+                navigationIcon = {
+                    if (selectedPath != null) ToolButton("Volver", Icons.AutoMirrored.Filled.ArrowBack) { selectedPath = null }
+                    else Box(Modifier.padding(start = 16.dp, end = 8.dp)) { VialIconTile(RouteSymbol, Modifier.size(34.dp)) }
+                },
+                actions = {
+                    if (selectedPath == null && (tab == 1 || tab == 2)) ToolButton("Actualizar", Icons.Default.Refresh) { refresh++ }
+                    if (tab != 3) ToolButton("Mi cuenta", Icons.Default.Person) { tab = 3; selectedPath = null }
+                }, colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)) },
+            bottomBar = {
+                Surface(color = MaterialTheme.colorScheme.surface) {
+                    Column {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                            val destinations = listOf(0 to "Inicio", 4 to "Mapa", 1 to "Recorridos", 3 to "Cuenta")
+                            val icons = listOf(Icons.Default.Home, MapSymbol, RouteSymbol, Icons.Default.Person)
+                            destinations.forEachIndexed { index, (destination, label) ->
+                                val highlighted = if (tab == 2) 1 else if (tab == 5) 3 else tab
+                                NavigationBarItem(selected = highlighted == destination,
+                                    onClick = { tab = destination; selectedPath = null },
+                                    icon = { Icon(icons[index], null, Modifier.size(23.dp)) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                                    modifier = Modifier.testTag("tab_$destination"))
+                            }
+                        }
+                    }
+                }
+            }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
                 if (active && (tab != 0 || selectedPath != null)) {
-                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.secondaryContainer)
-                        .clickable { tab = 0; selectedPath = null }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.PlayArrow, null, Modifier.size(20.dp))
-                        Text("  Captura en curso · ${formatearTiempo(elapsed)}", style = MaterialTheme.typography.labelLarge)
+                    Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer)
+                        .clickable { tab = 0; selectedPath = null }.padding(horizontal = 20.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.PlayArrow, null, Modifier.size(16.dp))
+                        Text("Capturando · ${formatearTiempo(elapsed)}", style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 actionError?.let { message ->
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(message, Modifier.weight(1f), color = MaterialTheme.colorScheme.error)
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Default.Warning, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                        Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                         ToolButton("Cerrar aviso", Icons.Default.Close) { actionError = null }
                     }
                 }
                 if (selected != null) {
                     TripDetail(selected, CaptureState.exporting, onExport = { export(selected) },
-                        onCsv = { compartirCSV(context, selected.file) })
+                        onCsv = { compartirCSV(context, selected.file) }, onUpload = { uploadCentral(selected) })
                 } else when (tab) {
                     0 -> LazyColumn(Modifier.fillMaxSize().testTag("home_content"), contentPadding = PaddingValues(20.dp),
                         verticalArrangement = Arrangement.spacedBy(18.dp)) {
                         if (active || capture.busy) {
-                            item { SectionTitle(if (active) "Recorrido en curso" else "Guardando recorrido")
-                                Text(SesionActual.idRecorrido, style = MaterialTheme.typography.bodySmall) }
-                            item { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                                Metric("Tiempo", formatearTiempo(if (active) elapsed else SesionActual.duracionFinalMs), Modifier.weight(1f))
-                                Metric("Marcas", cantidadEventosUsuario().toString(), Modifier.weight(1f))
+                            item { VialCard(tint = true) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    VialIconTile(RouteSymbol)
+                                    VialPill(if (active) "Capturando" else "Guardando", color = if (active) MaterialTheme.colorScheme.primary else VialAmber)
+                                }
+                                Text(formatearTiempo(if (active) elapsed else SesionActual.duracionFinalMs),
+                                    style = MaterialTheme.typography.headlineLarge)
+                                Text(friendlyTripName(SesionActual.idRecorrido), style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                Text("${cantidadEventosUsuario()} marcas registradas", style = MaterialTheme.typography.bodySmall)
+                                Button(onClick = { annotating = true }, enabled = active,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) {
+                                    Icon(Icons.Default.Add, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)); Text("Registrar evento")
+                                }
+                                OutlinedButton(onClick = { confirmingStop = true }, enabled = active,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), shape = RoundedCornerShape(14.dp)) {
+                                    Text(if (active) "Finalizar recorrido" else "Guardando recorrido…")
+                                }
                             } }
-                            item { Button(onClick = { annotating = true }, enabled = active, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-                                Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text("Registrar evento") } }
-                            item { OutlinedButton(onClick = { confirmingStop = true }, enabled = active,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                                Icon(Icons.Default.Close, null); Spacer(Modifier.width(8.dp)); Text(if (active) "Finalizar recorrido" else "Guardando") } }
-                            item { AcquisitionStatus() }
+                            capture.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
+                            item { VialDisclosure("Estado de captura", "Sensores y señal GPS") { AcquisitionStatus() } }
                             item { Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Anotaciones recientes", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                                if (active && cantidadEventosUsuario() > 0) ToolButton("Deshacer última marca", Icons.Default.Refresh) {
+                                Text("Últimas marcas", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                if (active && cantidadEventosUsuario() > 0) ToolButton("Deshacer Última marca", Icons.Default.Refresh) {
                                     if (!deshacerUltimaAnotacion()) actionError = "No se pudo deshacer la marca"
                                 }
                             } }
-                            val events = SesionActual.anotaciones.filter { !esEventoSistema(it.tipo) }.take(8)
-                            if (events.isEmpty()) item { EmptyState("Sin anotaciones", Icons.Default.Edit) }
+                            val events = SesionActual.anotaciones.filter { !esEventoSistema(it.tipo) }.take(5)
+                            if (events.isEmpty()) item { EmptyState("Todavía no hay marcas", Icons.Default.Edit) }
                             items(events) { e -> EventRow(SavedEvent(e.tipo, e.hora, e.epochMs, e.elapsedMs)) }
                         } else {
-                            item { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Icon(Icons.Default.Place, null, Modifier.size(36.dp), tint = MaterialTheme.colorScheme.primary)
-                                Column { SectionTitle(if (SesionActual.finalizada) "Recorrido finalizado" else "Nuevo recorrido")
-                                    Text("Sensores, GPS y marcas manuales", style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            item { VialCard(tint = true) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    VialIconTile(RouteSymbol)
+                                    Column {
+                                        Text("NUEVA CAPTURA", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        Text("Listo para recorrer", style = MaterialTheme.typography.headlineSmall)
+                                    }
+                                }
+                                OutlinedTextField(value = SesionActual.nombreBase, onValueChange = {
+                                    SesionActual.nombreBase = it; guardarNombreBase(context, it)
+                                }, label = { Text("Nombre del recorrido") }, singleLine = true, shape = RoundedCornerShape(12.dp),
+                                    textStyle = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.fillMaxWidth().testTag("trip_name"))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    VialPill(if (sensors.first().available) "${sensors.count { it.available }} sensores" else "Revisar sensores",
+                                        color = if (sensors.first().available) MaterialTheme.colorScheme.primary else VialAmber)
+                                    VialPill(if (!gpsEnabled) "Sin GPS" else if (gpsReadiness == "Disponible") "GPS listo" else "Revisar GPS",
+                                        modifier = Modifier.clickable { tab = 3 },
+                                        color = if (gpsEnabled && gpsReadiness == "Disponible") MaterialTheme.colorScheme.primary else VialAmber)
+                                }
+                                Button(enabled = SesionActual.nombreBase.isNotBlank() && sensors.first().available && !CaptureState.exporting && !pendingGpsStart,
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("start_trip"),
+                                    shape = RoundedCornerShape(14.dp), onClick = { requestStart() }) {
+                                    Icon(Icons.Default.PlayArrow, null, Modifier.size(22.dp)); Spacer(Modifier.width(8.dp)); Text("Iniciar recorrido")
+                                }
+                                TextButton(onClick = { tab = 1 }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                                    Icon(UploadSymbol, null, Modifier.size(17.dp)); Spacer(Modifier.width(8.dp)); Text("Subir un recorrido guardado")
+                                }
                             } }
-                            if (SesionActual.finalizada) {
-                                item { AcquisitionStatus()
-                                    history.firstOrNull { it.file == SesionActual.archivo }?.let { trip ->
-                                        TextButton(onClick = { tab = 1; selectedPath = trip.file.absolutePath }) { Text("Ver resumen del recorrido") }
+                            if (CentralSession.userId == null) item { CentralAccountPanel(compact = true, onOpenAccount = { tab = 3 }) }
+                            if (SesionActual.finalizada) item {
+                                history.firstOrNull { it.file == SesionActual.archivo }?.let { trip ->
+                                    TextButton(onClick = { tab = 1; selectedPath = trip.file.absolutePath }) {
+                                        Icon(Icons.Default.Check, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Ver último recorrido guardado")
                                     }
                                 }
                             }
-                            item { OutlinedTextField(value = SesionActual.nombreBase, onValueChange = {
-                                SesionActual.nombreBase = it; guardarNombreBase(context, it)
-                            }, label = { Text("Nombre del recorrido") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("trip_name")) }
-                            item { SectionTitle("Sensores")
+                            item { CentralMapPanel(Modifier.height(240.dp), compact = true, onOpenAccount = { tab = 3 }, onOpenMap = { tab = 4 }) }
+                            item { VialSection("Recientes", "Ver todos") { tab = 1 } }
+                            if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                            if (!loading && history.isEmpty()) item { VialEmpty("Tu primera ruta empieza aquí", "Los recorridos se guardan en este teléfono.", RouteSymbol) }
+                            items(history.take(2), key = { it.file.absolutePath }) { trip -> TripRow(trip) { tab = 1; selectedPath = trip.file.absolutePath } }
+                            item { VialDisclosure("Estado del dispositivo", "Sensores y ubicación") {
                                 sensors.forEach { SensorRow(it.name, if (it.available) "Disponible" else "No disponible", if (it.available) Good else Amber) }
                                 SensorRow("GPS", if (gpsEnabled) gpsReadiness else "Deshabilitado", if (gpsEnabled && gpsReadiness == "Disponible") Good else Amber)
-                            }
-                            item { Button(enabled = SesionActual.nombreBase.isNotBlank() && sensors.first().available && !CaptureState.exporting && !pendingGpsStart,
-                                modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("start_trip"), onClick = {
-                                    requestStart()
-                                }) { Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Iniciar recorrido") } }
-                            item { HorizontalDivider() }
-                            item { SectionTitle("Recientes") }
-                            if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                            if (!loading && history.isEmpty()) item { EmptyState("Sin recorridos guardados", Icons.Default.Place) }
-                            items(history.take(3), key = { it.file.absolutePath }) { trip -> TripRow(trip) { tab = 1; selectedPath = trip.file.absolutePath } }
+                            } }
                         }
-                        loadError?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
+                        loadError?.let { item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
                     }
                     1 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        item { SectionTitle("Recorridos guardados") }
+                        item { Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { SectionTitle("Recorridos guardados")
+                                Text("${history.size} en este teléfono", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            TextButton(onClick = { tab = 2 }, modifier = Modifier.testTag("tab_2")) { Text("Ver eventos") }
+                        } }
+                        if (history.isNotEmpty()) item { VialCard {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                VialIconTile(UploadSymbol)
+                                Column { Text("Comparte una ruta", style = MaterialTheme.typography.titleSmall)
+                                    Text("Abre un recorrido para subirlo al mapa.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            }
+                        } }
                         if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                        loadError?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-                        if (!loading && history.isEmpty()) item { EmptyState("Sin recorridos guardados", Icons.Default.Place) }
+                        loadError?.let { item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
+                        if (!loading && history.isEmpty()) item { VialEmpty("Aún no tienes recorridos", "Inicia una captura desde Inicio.", RouteSymbol) }
                         items(history, key = { it.file.absolutePath }) { trip -> TripRow(trip) { selectedPath = trip.file.absolutePath } }
                     }
+                    4 -> BoxWithConstraints(Modifier.fillMaxSize().padding(20.dp)) {
+                        val mapHeight = (maxHeight - 260.dp).coerceAtLeast(260.dp)
+                        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                            item { CentralMapPanel(Modifier.height(mapHeight), onOpenAccount = { tab = 3 }) }
+                        }
+                    }
+                    5 -> CentralAnalystPanel()
                     2 -> {
                         var query by rememberSaveable { mutableStateOf("") }
                         val current = SesionActual.anotaciones.filter { !esEventoSistema(it.tipo) }.map { SavedEvent(it.tipo, it.hora, it.epochMs, it.elapsedMs) }
@@ -314,51 +408,68 @@ fun MonitoringApp() {
                             if (active || capture.busy) current.map { Triple(it, SesionActual.idRecorrido, "") } else emptyList()
                         val filtered = records.filter { eventName(it.first.type).contains(query, true) || it.second.contains(query, true) }.sortedByDescending { it.first.epochMs }
                         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            item { SectionTitle("Eventos registrados") }
-                            item { OutlinedTextField(query, { query = it }, label = { Text("Buscar evento o recorrido") },
+                            item { SectionTitle("Eventos registrados")
+                                Text("Marcas manuales de tus recorridos", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            item { OutlinedTextField(query, { query = it }, label = { Text("Buscar evento") }, shape = RoundedCornerShape(14.dp),
                                 leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                             if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-                            loadError?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-                            if (!loading && filtered.isEmpty()) item { EmptyState("Sin eventos para mostrar", Icons.Default.Edit) }
+                            loadError?.let { item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
+                            if (!loading && filtered.isEmpty()) item { VialEmpty("Sin marcas por ahora", "Las incidencias que registres aparecerán aquí.", Icons.Default.Edit) }
                             items(filtered) { (event, tripId, path) ->
-                                Surface(shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth().clickable {
+                                Surface(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().clickable {
                                     if (path.isBlank()) tab = 0 else { selectedPath = path; tab = 1 }
-                                }) { Column(Modifier.padding(14.dp)) { EventRow(event); Text(tripId, style = MaterialTheme.typography.bodySmall) } }
+                                }, color = MaterialTheme.colorScheme.surface) {
+                                    Column(Modifier.padding(14.dp)) { EventRow(event, friendlyTripName(tripId)) }
+                                }
                             }
                         }
                     }
-                    3 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        item { SectionTitle("Preferencias") }
-                        item { SettingSwitch("Tema oscuro", dark) { dark = it; prefs.edit().putBoolean("dark", it).apply() } }
-                        item { SettingSwitch("Burbuja flotante", overlay) {
-                            overlay = it; prefs.edit().putBoolean("overlay", it).apply()
-                            if (!it) context.stopService(Intent(context, OverlayService::class.java))
-                            else if (Settings.canDrawOverlays(context)) iniciarOverlayService(context) else abrirConfiguracionOverlay(context)
+                    3 -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        item { CentralAccountPanel() }
+                        if (CentralSession.analyst) item { VialCard {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                VialIconTile(Icons.Default.Build)
+                                Column(Modifier.weight(1f)) { Text("Espacio de analista", style = MaterialTheme.typography.titleMedium)
+                                    Text("Señales, calidad y parámetros", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            }
+                            Button(onClick = { tab = 5 }, modifier = Modifier.fillMaxWidth().testTag("tab_5"), shape = RoundedCornerShape(12.dp)) { Text("Abrir análisis") }
                         } }
-                        if (overlay && !overlayPermission) item { OutlinedButton(onClick = { abrirConfiguracionOverlay(context) }) {
-                            Icon(Icons.Default.Settings, null); Spacer(Modifier.width(8.dp)); Text("Conceder permiso de burbuja") } }
-                        item { HorizontalDivider() }
-                        item { SectionTitle("Adquisición") }
-                        items(sensors) { sensor -> Column { Text(sensor.name, style = MaterialTheme.typography.titleMedium)
-                            Text(sensor.deviceName, style = MaterialTheme.typography.bodySmall)
-                            Text(if (sensor.available) "100 Hz solicitados" else "No disponible", style = MaterialTheme.typography.bodyMedium) } }
-                        item { SettingSwitch("Registrar GPS", gpsEnabled, enabled = !active && !capture.busy && !pendingGpsStart) {
-                            gpsEnabled = it; prefs.edit().putBoolean("gps", it).apply()
+                        item { VialSection("Preferencias") }
+                        item { VialCard {
+                            SettingSwitch("Tema oscuro", dark) { dark = it; prefs.edit().putBoolean("dark", it).apply() }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            SettingSwitch("Burbuja flotante", overlay) {
+                                overlay = it; prefs.edit().putBoolean("overlay", it).apply()
+                                if (!it) context.stopService(Intent(context, OverlayService::class.java))
+                                else if (Settings.canDrawOverlays(context)) iniciarOverlayService(context) else abrirConfiguracionOverlay(context)
+                            }
+                            if (overlay && !overlayPermission) TextButton(onClick = { abrirConfiguracionOverlay(context) }) { Text("Permitir burbuja flotante") }
                         } }
-                        item { SensorRow("GPS", if (gpsEnabled) gpsReadiness else "Deshabilitado", if (gpsEnabled && gpsReadiness == "Disponible") Good else Amber)
-                            Text("Intervalo solicitado: 1 s", style = MaterialTheme.typography.bodySmall)
+                        item { VialCard {
+                            SettingSwitch("Registrar GPS", gpsEnabled, enabled = !active && !capture.busy && !pendingGpsStart) {
+                                gpsEnabled = it; prefs.edit().putBoolean("gps", it).apply()
+                            }
+                            Text(if (gpsEnabled) gpsReadiness else "La ruta se capturará sin ubicación", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (gpsEnabled) TextButton(onClick = {
                                 if (!GpsAccess.precise(context)) locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                                 else context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-                            }, enabled = !active && !capture.busy) { Text("Permisos y ubicación") }
-                        }
-                        item { SensorRow("Vibración durante captura", "Desactivada", Good) }
-                        item { HorizontalDivider() }
-                        item { SectionTitle("Registro")
-                            Text("Formato: ${CaptureSchema.VERSION}", style = MaterialTheme.typography.bodyMedium)
-                            Text("Anotaciones: referencias retrospectivas", style = MaterialTheme.typography.bodyMedium)
-                            Text("Detección automática: no implementada", style = MaterialTheme.typography.bodyMedium)
-                        }
+                            }, enabled = !active && !capture.busy) { Text("Permisos de ubicación") }
+                        } }
+                        item { VialDisclosure("Ficha de sesión", "Vehículo, montaje y recorrido") {
+                            com.monitoreovial.anotador.capture.SessionProfilePanel(enabled = !active && !capture.busy && !pendingGpsStart)
+                        } }
+                        item { VialDisclosure("Sensores del dispositivo", "Disponibilidad y características") {
+                            sensors.forEach { sensor -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                SensorRow(sensor.name, if (sensor.available) "100 Hz solicitados" else "No disponible", if (sensor.available) Good else Amber)
+                                Text(sensor.deviceName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } }
+                        } }
+                        item { VialDisclosure("Acerca de la captura") {
+                            Text("Formato ${CaptureSchema.VERSION}", style = MaterialTheme.typography.bodySmall)
+                            Text("Captura sin conexión. Los posibles baches se analizan al subir el recorrido.", style = MaterialTheme.typography.bodySmall)
+                            Text("Anotaciones retrospectivas · GPS solicitado cada segundo · Vibración desactivada", style = MaterialTheme.typography.bodySmall)
+                        } }
                     }
                 }
             }
@@ -393,7 +504,7 @@ fun MonitoringApp() {
             }
         }
         if (confirmingStop && active) AlertDialog(onDismissRequest = { confirmingStop = false },
-            title = { Text("¿Finalizar recorrido?") }, text = { Text("Se cerrará la captura y se guardarán los datos pendientes.") },
+            title = { Text("¿Finalizar recorrido…") }, text = { Text("Se cerrará la captura y se guardarán los datos pendientes.") },
             confirmButton = { TextButton(onClick = {
                 confirmingStop = false
                 if (!finalizarSesion()) actionError = "No se pudo finalizar. La captura sigue activa."
@@ -411,10 +522,6 @@ fun MonitoringApp() {
 }
 
 @Composable private fun SectionTitle(title: String) { Text(title, style = MaterialTheme.typography.titleMedium) }
-@Composable private fun Metric(label: String, value: String, modifier: Modifier = Modifier) {
-    Column(modifier) { Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.titleLarge) }
-}
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable private fun ToolButton(label: String, icon: ImageVector, onClick: () -> Unit) {
     TooltipBox(positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
@@ -461,54 +568,100 @@ fun MonitoringApp() {
 }
 @Composable private fun SettingSwitch(title: String, checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f)); Switch(checked, onChange, enabled = enabled)
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall); Switch(checked, onChange, enabled = enabled)
     }
 }
 @Composable private fun TripRow(trip: SavedTrip, onClick: () -> Unit) {
-    Surface(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(8.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(trip.id, style = MaterialTheme.typography.titleMedium)
-            Text(trip.startedEpochMs?.let { date(it) } ?: "Fecha no disponible", style = MaterialTheme.typography.bodySmall)
-            Text(if (trip.error != null) "Archivo con incidencias" else if (trip.closed) "Sesión finalizada · ${trip.events.size} marcas" else "Sin cierre confirmado",
-                color = if (trip.closed && trip.error == null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium)
-            Text(if (trip.imuDirectory.isDirectory) "Anotaciones + archivos IMU" else "Anotaciones CSV", style = MaterialTheme.typography.bodySmall)
+    Surface(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick), shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .6f))) {
+        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            VialIconTile(RouteSymbol)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text(friendlyTripName(trip.id), style = MaterialTheme.typography.titleSmall, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(trip.startedEpochMs?.let { date(it) } ?: "Fecha no disponible", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (trip.error != null || !trip.closed) Text("Requiere revisión", color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.labelSmall)
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("${trip.events.size} marcas", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(Icons.Default.KeyboardArrowDown, null, Modifier.size(19.dp).rotate(-90f), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
-@Composable private fun EventRow(event: SavedEvent) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Default.Edit, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-        Column(Modifier.weight(1f)) { Text(eventName(event.type), style = MaterialTheme.typography.titleMedium)
-            Text("Manual · ${time(event.epochMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        Text("+${formatearTiempo(event.elapsedMs)}", style = MaterialTheme.typography.bodySmall)
+@Composable private fun EventRow(event: SavedEvent, tripName: String? = null) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        VialIconTile(if (event.type == "BACHE") Icons.Default.Warning else Icons.Default.Edit,
+            color = if (event.type == "BACHE") VialRed else MaterialTheme.colorScheme.primary)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(eventName(event.type), style = MaterialTheme.typography.titleSmall)
+            Text(if (tripName == null) "Marca manual · ${time(event.epochMs).take(5)}" else "${time(event.epochMs).take(5)} · $tripName",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        Text("+${formatearTiempo(event.elapsedMs)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-@Composable private fun TripDetail(trip: SavedTrip, exporting: Boolean, onExport: () -> Unit, onCsv: () -> Unit) {
+@Composable private fun TripDetail(trip: SavedTrip, exporting: Boolean, onExport: () -> Unit, onCsv: () -> Unit, onUpload: () -> Unit) {
     var metadata by remember(trip.file) { mutableStateOf<JSONObject?>(null) }
     var metadataError by remember(trip.file) { mutableStateOf<String?>(null) }
     LaunchedEffect(trip.file) {
         if (trip.imuDirectory.isDirectory) try {
             metadata = withContext(Dispatchers.IO) { JSONObject(File(trip.imuDirectory, "metadata.json").readText(Charsets.UTF_8)) }
         } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { metadataError = "Metadatos IMU ausentes o no legibles" }
+        catch (_: Exception) { metadataError = "Metadatos de sensores no disponibles" }
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item { SectionTitle(trip.id); Text(trip.startedEpochMs?.let { date(it) } ?: "Fecha desconocida", style = MaterialTheme.typography.bodySmall) }
-        item { Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Metric("Duración", trip.durationMs?.let { formatearTiempo(it) } ?: "Sin cierre", Modifier.weight(1f))
-            Metric("Marcas", if (trip.error == null) trip.events.size.toString() else "Sin lectura", Modifier.weight(1f))
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        item { VialCard {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                VialIconTile(RouteSymbol)
+                Column(Modifier.weight(1f)) {
+                    Text(friendlyTripName(trip.id), style = MaterialTheme.typography.titleLarge)
+                    Text(trip.startedEpochMs?.let { date(it) } ?: "Fecha desconocida", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            VialPill(if (trip.closed && trip.error == null) "Guardado en el teléfono" else "Revisar captura",
+                color = if (trip.closed && trip.error == null) MaterialTheme.colorScheme.primary else VialAmber)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                VialMetric(trip.durationMs?.let { formatearTiempo(it) } ?: "—", "Duración", Modifier.weight(1f))
+                VialMetric(if (trip.error == null) trip.events.size.toString() else "—", "Marcas manuales", Modifier.weight(1f))
+            }
         } }
-        trip.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        metadataError?.let { item { Text(it, color = MaterialTheme.colorScheme.error) } }
-        metadata?.let { m ->
-            item { HorizontalDivider(); SectionTitle("Calidad de captura")
-                Text(when (m.optString("state")) { "COMPLETED" -> "Archivos IMU cerrados"; "INCOMPLETE" -> "Captura IMU incompleta"; else -> "Cierre IMU no confirmado" })
+        trip.error?.let { item { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) } }
+        item { VialCard {
+            Text("Lleva esta ruta al mapa", style = MaterialTheme.typography.titleMedium)
+            Text("Se compartirán la ruta, las marcas y los posibles baches con la comunidad.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(onClick = onUpload, enabled = !exporting && !CentralSession.busy && CentralSession.userId != null && trip.imuDirectory.isDirectory,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp), shape = RoundedCornerShape(14.dp)) {
+                Icon(UploadSymbol, null, Modifier.size(19.dp)); Spacer(Modifier.width(8.dp)); Text("Subir al mapa")
+            }
+            if (CentralSession.userId == null) Text("Conecta tu cuenta desde Cuenta para subirlo.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!trip.imuDirectory.isDirectory) Text("Este registro solo contiene anotaciones, sin sensores.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = onExport, enabled = !exporting, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                Icon(Icons.Default.Share, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp))
+                Text(if (exporting) "Preparando archivo…" else if (trip.imuDirectory.isDirectory) "Exportar ZIP" else "Exportar CSV")
+            }
+            if (exporting) LinearProgressIndicator(Modifier.fillMaxWidth())
+            com.monitoreovial.anotador.central.CentralFeedback(showSuccess = true)
+        } }
+        item { VialDisclosure("Calidad de la captura", "Sensores, muestras y precisión") {
+            metadataError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            metadata?.let { m ->
+                Text(when (m.optString("state")) { "COMPLETED" -> "Captura completa"; "INCOMPLETE" -> "Captura incompleta"; else -> "Cierre no confirmado" },
+                    style = MaterialTheme.typography.titleSmall)
                 listOf("accelerometer" to "Acelerómetro", "gyroscope" to "Giroscopio", "gravity" to "Gravedad",
-                    "linear_acceleration" to "Aceleración lineal", "rotation_vector" to "Vector de rotación", "gps" to "GPS").forEach { (key, label) ->
+                    "linear_acceleration" to "Aceleración lineal", "rotation_vector" to "Rotación", "gps" to "GPS").forEach { (key, label) ->
                     m.optJSONObject(key + "_quality")?.let { q ->
-                        SensorRow(label, "${q.optLong("samples")} muestras · ${hz(q.optDouble("effective_hz", 0.0))} Hz", if (q.optLong("samples") > 0) Good else Amber)
-                        Text("Intervalo máximo: ${hz(q.optDouble("max_gap_ms", 0.0))} ms", style = MaterialTheme.typography.bodySmall)
+                        SensorRow(label, "${q.optLong("samples")} · ${hz(q.optDouble("effective_hz", 0.0))} Hz", if (q.optLong("samples") > 0) Good else Amber)
+                        Text("Intervalo máximo: ${hz(q.optDouble("max_gap_ms", 0.0))} ms", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Text("Descartadas: ${m.optLong("queue_dropped")} · Sin escribir: ${m.optInt("pending_unwritten")}", style = MaterialTheme.typography.bodySmall)
@@ -516,16 +669,28 @@ fun MonitoringApp() {
                 m.optJSONArray("quality_warnings")?.let { warnings ->
                     for (i in 0 until warnings.length()) Text(warnings.getString(i), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 }
-                if (m.has("gps_final_state")) Text("GPS al cierre: ${m.optString("gps_final_state")}", style = MaterialTheme.typography.bodySmall)
+                if (m.has("gps_final_state")) Text("GPS: ${m.optString("gps_final_state")}", style = MaterialTheme.typography.bodySmall)
             }
-        }
-        item { Button(onClick = onExport, enabled = !exporting, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-            Icon(Icons.Default.Share, null); Spacer(Modifier.width(8.dp)); Text(if (exporting) "Preparando archivo" else "Exportar recorrido") }
-            if (trip.imuDirectory.isDirectory) TextButton(onClick = onCsv, enabled = !exporting) { Text("Exportar solo anotaciones CSV") }
-        }
-        item { HorizontalDivider(); SectionTitle("Anotaciones manuales") }
-        if (trip.events.isEmpty()) item { EmptyState("Sin anotaciones", Icons.Default.Edit) }
+            if (metadata == null && metadataError == null) Text("Sin metadatos de sensores", style = MaterialTheme.typography.bodySmall)
+        } }
+        item { VialDisclosure("Ficha de esta captura", "Datos guardados al iniciar") {
+            val profile = metadata?.optJSONObject("session_profile")
+            if (profile == null) Text("Esta captura no tiene ficha de sesión.", style = MaterialTheme.typography.bodySmall)
+            else com.monitoreovial.anotador.capture.SessionProfile.labels.forEach { (key,label) ->
+                Text("$label: ${if (profile.isNull(key)) "Desconocido" else profile.optString(key)}", style = MaterialTheme.typography.bodySmall)
+            }
+            metadata?.let { m ->
+                if (m.has("device")) Text("Dispositivo: ${m.optString("device")}", style = MaterialTheme.typography.bodySmall)
+                if (m.has("app_version")) Text("Versión de la app: ${m.optString("app_version")}", style = MaterialTheme.typography.bodySmall)
+            }
+        } }
+        item { VialSection("Marcas manuales") }
+        if (trip.events.isEmpty()) item { VialEmpty("Sin marcas registradas", "Las detecciones automáticas se consultan en Mapa.", Icons.Default.Edit) }
         items(trip.events) { EventRow(it) }
+        item { VialDisclosure("Información del archivo") {
+            Text(trip.id, style = MaterialTheme.typography.bodySmall)
+            if (trip.imuDirectory.isDirectory) TextButton(onClick = onCsv, enabled = !exporting) { Text("Exportar anotaciones CSV") }
+        } }
     }
 }
 private fun eventName(type: String): String = when (type) {

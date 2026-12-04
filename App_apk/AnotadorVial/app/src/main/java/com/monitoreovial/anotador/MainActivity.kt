@@ -1,4 +1,7 @@
 package com.monitoreovial.anotador
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import com.monitoreovial.anotador.central.CentralSession
 
 import android.Manifest
 import android.app.Activity
@@ -143,6 +146,8 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
+        CentralSession.initialize(this)
+        consumeCentralCallback(intent)
         setContent {
 
             MonitoringApp()
@@ -154,6 +159,19 @@ class MainActivity : ComponentActivity() {
     // Cada vez que volvemos a la app comprobamos
     // si ya podemos mostrar la burbuja.
     // ==================================================
+
+    private fun consumeCentralCallback(value: Intent?) {
+        val uri = value?.data ?: return
+        if (uri.scheme != "monitoreovial" || uri.host != "auth" || uri.path != "/callback") return
+        value.data = null
+        lifecycleScope.launch { CentralSession.finishGoogle(uri) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeCentralCallback(intent)
+    }
 
     override fun onResume() {
 

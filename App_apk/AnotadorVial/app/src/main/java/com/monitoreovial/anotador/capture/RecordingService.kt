@@ -20,6 +20,7 @@ class RecordingService : Service(), SensorEventListener {
     private lateinit var collector: Handler
     private lateinit var manager: SensorManager
     private lateinit var notification: Notification
+    private var powerLease: CapturePowerLease? = null
     @Volatile private var writer: ImuSessionWriter? = null
     @Volatile private var gps: GpsCollector? = null
     @Volatile private var sensorStates: Map<String, String> = emptyMap()
@@ -41,10 +42,27 @@ class RecordingService : Service(), SensorEventListener {
     private val ticker = object : Runnable {
         override fun run() { publish(); if (CaptureState.snapshot.busy) main.postDelayed(this, 500) }
     }
+    private val powerTicker = object : Runnable {
+        override fun run() {
+            if (closing.get() || destroyed) return
+            try {
+                powerLease?.refresh()
+                main.postDelayed(this, CapturePowerLease.RENEW_AFTER_MS)
+            } catch (error: Exception) {
+                terminalError = error.message ?: "Fallo de continuidad de captura"
+                finishCapture()
+            }
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         manager = getSystemService(SENSOR_SERVICE) as SensorManager
+        val wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MonitoreoVial:Capture")
+            .apply { setReferenceCounted(false) }
+        powerLease = CapturePowerLease(SystemClock::elapsedRealtime,
+            { timeout -> wakeLock.acquire(timeout) }, { wakeLock.isHeld }, { wakeLock.release() })
         thread = HandlerThread("imu-collector").also { it.start() }
         collector = Handler(thread.looper)
         val notifications = getSystemService(NotificationManager::class.java)
@@ -89,6 +107,10 @@ class RecordingService : Service(), SensorEventListener {
                 val origin = SystemClock.elapsedRealtimeNanos()
                 val epoch = System.currentTimeMillis()
                 metadata = JSONObject().put("schema_version", CaptureSchema.VERSION)
+                    .put("session_id", java.util.UUID.randomUUID().toString())
+                    .put("session_profile", JSONObject(intent!!.getStringExtra("session_profile") ?: SessionProfile().toJson()))
+                    .put("app_version", com.monitoreovial.anotador.BuildConfig.VERSION_NAME)
+                    .put("app_version_code", com.monitoreovial.anotador.BuildConfig.VERSION_CODE)
                     .put("state", "RECORDING").put("annotations_file", annotationFile.name)
                     .put("origin_monotonic_ns", origin.toString()).put("origin_epoch_ms", epoch)
                     .put("annotation_origin_monotonic_ms", intent!!.getLongExtra("annotation_origin_monotonic_ms", -1))
@@ -111,9 +133,15 @@ class RecordingService : Service(), SensorEventListener {
                     val sensor = available[type]
                     info.put(name, JSONObject().put("available", sensor != null).put("name", sensor?.name ?: JSONObject.NULL)
                         .put("vendor", sensor?.vendor ?: JSONObject.NULL).put("resolution", sensor?.resolution ?: JSONObject.NULL)
-                        .put("max_range", sensor?.maximumRange ?: JSONObject.NULL).put("min_delay_us", sensor?.minDelay ?: JSONObject.NULL))
+                        .put("max_range", sensor?.maximumRange ?: JSONObject.NULL).put("min_delay_us", sensor?.minDelay ?: JSONObject.NULL)
+                        .put("wake_up", sensor?.isWakeUpSensor ?: JSONObject.NULL))
                 }
                 metadata.put("sensors", info)
+                powerLease!!.start()
+                metadata.put("capture_power_policy", "partial-wake-lock-lease-1")
+                    .put("wake_lock_timeout_ms", CapturePowerLease.TIMEOUT_MS)
+                    .put("wake_lock_renew_ms", CapturePowerLease.RENEW_AFTER_MS)
+                main.post(powerTicker)
                 writeMetadata()
                 check(available[Sensor.TYPE_ACCELEROMETER] != null) { "Acelerómetro no disponible" }
                 writer = ImuSessionWriter(folder, origin, epoch, CaptureSchema.columns.keys.toList()) { error -> collector.post { complete(error) } }
@@ -209,6 +237,8 @@ class RecordingService : Service(), SensorEventListener {
             }
             writeMetadata()
         } catch (problem: Exception) { terminalError = terminalError ?: problem.message ?: "Metadata failure" }
+        main.removeCallbacks(powerTicker)
+        powerLease?.close()
         main.post {
             main.removeCallbacks(ticker)
             completionReady = true
@@ -230,6 +260,8 @@ class RecordingService : Service(), SensorEventListener {
     override fun onDestroy() {
         destroyed = true
         main.removeCallbacks(ticker)
+        main.removeCallbacks(powerTicker)
+        powerLease?.close()
         if (!completionReady) { if (!completed.get()) terminalError = "Servicio interrumpido"; finishCapture() }
         else { CaptureState.snapshot = CaptureState.snapshot.copy(busy = false); thread.quitSafely() }
         if (CaptureState.service === this) CaptureState.service = null
